@@ -54,8 +54,8 @@ export function onAuthStateChanged(
   return () => {}
 }
 
-export async function signInWithPopup(): Promise<never> {
-  throw new Error('signInWithPopup is unavailable in screenshot mode')
+export async function signInWithPopup(): Promise<{ user: MockUser }> {
+  return { user: FAKE_USER }
 }
 
 export async function signInWithEmailAndPassword(): Promise<never> {
@@ -91,7 +91,11 @@ export class GoogleAuthProvider {
   static credentialFromError(_error: unknown) {
     return null
   }
+  providerId = 'google.com'
   addScope(_scope: string) {
+    return this
+  }
+  setCustomParameters(_parameters: Record<string, string>) {
     return this
   }
 }

@@ -61,7 +61,7 @@ Analytics is **opt-in** — `plugins/01-firebase.client.ts` does not load `fireb
 - `plugins/firebase.ts` — exports `db`, `auth`, `logEvent`, `log` (Firebase 12 modular SDK)
 - `plugins/fireauth.client.ts` — one-shot `onAuthStateChanged` to hydrate Pinia before navigation
 - `stores/user.ts` — Pinia store; `{ user: User | null }`; actions: `setUser`, `signInWithGoogle`, `signOut`
-- `middleware/auth.global.ts` — redirects unauthenticated → `/signin?redirect={fullPath}`; `useAuthSignIn` reads `?redirect` post-login (internal paths only, open-redirect-guarded)
+- `middleware/auth.global.ts` — redirects unauthenticated → `/signin?redirect={fullPath}`, and signed-in visitors to `/signin` on to that redirect. Read `?redirect` only through `redirectTarget()` in `helpers/redirect.ts` (internal paths only, open-redirect-guarded)
 - `helpers/types.ts` — shared TS types incl. `FormInstance` for Vuetify 4 form refs
 - `helpers/gatherings.ts` — `splitGatherings` (upcoming hosting/invited + a `past` section; a gathering turns past once `datetime` + the 3-hour play window elapses, see `isPast`), state/response color+icon maps, `formatDatetime`, `buildGameItems` (merges the host's own collection with friends' collections into the gathering form's Games select — friend-only games get the friend's name as the list item's `subtitle`; games the host also owns have no subtitle)
 - `helpers/collection.ts` — `filterAndSortCollection` + `collectionGenres`; pure + unit-tested; returns ordered `CollectionEntry[]`
