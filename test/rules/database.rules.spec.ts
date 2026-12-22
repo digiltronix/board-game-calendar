@@ -706,6 +706,27 @@ describe('gatherings rules', () => {
     )
   })
 
+  it('lets the host edit details and swap one guest without touching the others', async () => {
+    await seedFriendship('guest3', 'host1')
+    await seed('gatherings/g1', {
+      ...baseGathering,
+      guests: { guest1: 'accepted', guest2: 'invited' },
+    })
+    await assertSucceeds(
+      update(ref(db('host1'), 'gatherings/g1'), {
+        maxGuests: 6,
+        'guests/guest2': null,
+        'guests/guest3': 'invited',
+      })
+    )
+    await assertFails(
+      update(ref(db('host1'), 'gatherings/g1'), {
+        maxGuests: 6,
+        'guests/guest1': 'declined',
+      })
+    )
+  })
+
   it('blocks uninvited users from writing a guest response', async () => {
     await seed('gatherings/g1', baseGathering)
     await assertFails(
