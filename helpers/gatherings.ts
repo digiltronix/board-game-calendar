@@ -36,6 +36,14 @@ export function splitGatherings(
   }
 }
 
+// What an edit does to the guest list: who joins it and who leaves it
+export function guestChanges(before: string[], after: string[]) {
+  return {
+    added: after.filter((id) => !before.includes(id)),
+    removed: before.filter((id) => !after.includes(id)),
+  }
+}
+
 export function acceptedCount(gathering: Gathering): number {
   return Object.values(gathering.guests ?? {}).filter(
     (response) => response === 'accepted'

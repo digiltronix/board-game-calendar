@@ -199,16 +199,10 @@ import { ref, computed, onMounted } from 'vue'
 import { ref as dbRef, get, push, set, update, remove } from 'firebase/database'
 import Snackbar from '~/components/Snackbar.vue'
 import helpers from '~/helpers/helpers'
-import { buildGameItems } from '~/helpers/gatherings'
+import { buildGameItems, guestChanges } from '~/helpers/gatherings'
 import { addressToLocation, savedLocationPlan } from '~/helpers/locations'
 import routes from '~/helpers/routes'
-import type {
-  FormInstance,
-  Game,
-  Gathering,
-  GatheringState,
-  GuestResponse,
-} from '~/helpers/types'
+import type { FormInstance, Game, Gathering } from '~/helpers/types'
 
 // Edit (?id=) and new are separate forms: without a key per URL, Nuxt would
 // keep the edit form open when the user moves on to "New gathering"
@@ -321,10 +315,7 @@ function removeEmailInvite(email: string) {
 
 // Edit mode: /gatherings/new?id={gatheringId} prefills and updates in place
 const editId = typeof route.query.id === 'string' ? route.query.id : null
-let existingState: GatheringState = 'pending'
-let existingGuests: Record<string, GuestResponse> = {}
-// initiator is pinned by the security rules: auth.uid at creation, immutable after
-let existingInitiator = ''
+let existingGuestIds: string[] = []
 
 useHead({ title: editId ? 'Edit gathering' : 'New gathering' })
 
@@ -410,9 +401,7 @@ onMounted(async () => {
         await router.replace(routes.calendar)
         return
       }
-      existingState = gathering.state
-      existingGuests = gathering.guests ?? {}
-      existingInitiator = gathering.initiator
+      existingGuestIds = Object.keys(gathering.guests ?? {})
       existingEmailInvitesByKey = gathering.emailInvites ?? {}
       emailInviteList.value = Object.values(existingEmailInvitesByKey).map(
         (e) => e.toLowerCase()
@@ -424,7 +413,7 @@ onMounted(async () => {
       location.value = gathering.location ?? ''
       notes.value = gathering.notes ?? ''
       maxGuests.value = gathering.maxGuests
-      selectedGuests.value = Object.keys(existingGuests)
+      selectedGuests.value = [...existingGuestIds]
       selectedGameIds.value = (gathering.games ?? []).map((game) => game.id)
       // Keep invited guests visible even if they are no longer friends
       for (const guestId of selectedGuests.value) {
@@ -478,37 +467,45 @@ async function createGathering() {
   saving.value = true
   try {
     const uid = userStore.user!.uid
-    const gathering: Gathering = {
-      state: editId ? existingState : 'pending',
+    const details = {
       datetime: datetime.toISOString(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      initiator: editId ? existingInitiator : uid,
-      host: uid,
       maxGuests: Number(maxGuests.value || 0),
       // null (not undefined) so clearing the field on edit deletes the old
       // value — update() ignores absent keys but applies nulls as deletes
       location: location.value.trim() || null,
       notes: notes.value.trim() || null,
-      // existing guests keep their response when editing; new ones start as invited
-      guests: Object.fromEntries(
-        selectedGuests.value.map((guestId) => [
-          guestId,
-          existingGuests[guestId] ?? ('invited' as GuestResponse),
-        ])
-      ),
       games: selectedGameIds.value.map((id) => ({
         id,
         name: gamesById[id]?.name ?? 'Unknown game',
       })),
     }
+    const guests = guestChanges(existingGuestIds, selectedGuests.value)
     // The userGatherings index drives each participant's calendar. It can't
     // be written in the same atomic update as the gathering — the rules
     // validate index entries against the gathering as it exists *before* the
     // write — so the gathering is written first, then the index.
     let gatheringId = editId
     if (editId) {
-      await update(dbRef(db, `gatherings/${editId}`), gathering)
+      // Only what the host changed: guests may have answered or joined since
+      // the form loaded, and writing the whole list would undo that
+      await update(dbRef(db, `gatherings/${editId}`), {
+        ...details,
+        ...Object.fromEntries([
+          ...guests.added.map((guestId) => [`guests/${guestId}`, 'invited']),
+          ...guests.removed.map((guestId) => [`guests/${guestId}`, null]),
+        ]),
+      })
     } else {
+      const gathering: Gathering = {
+        ...details,
+        state: 'pending',
+        initiator: uid,
+        host: uid,
+        guests: Object.fromEntries(
+          guests.added.map((guestId) => [guestId, 'invited' as const])
+        ),
+      }
       const gatheringRef = push(dbRef(db, 'gatherings'))
       await set(gatheringRef, gathering)
       gatheringId = gatheringRef.key
@@ -516,13 +513,11 @@ async function createGathering() {
     const indexUpdates: Record<string, true | null> = {
       [`userGatherings/${uid}/${gatheringId}`]: true,
     }
-    for (const guestId of selectedGuests.value) {
+    for (const guestId of guests.added) {
       indexUpdates[`userGatherings/${guestId}/${gatheringId}`] = true
     }
-    for (const guestId of Object.keys(existingGuests)) {
-      if (!selectedGuests.value.includes(guestId)) {
-        indexUpdates[`userGatherings/${guestId}/${gatheringId}`] = null
-      }
+    for (const guestId of guests.removed) {
+      indexUpdates[`userGatherings/${guestId}/${gatheringId}`] = null
     }
     await update(dbRef(db), indexUpdates)
 
