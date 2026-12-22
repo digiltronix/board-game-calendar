@@ -1,29 +1,69 @@
-// Mock for firebase/database — used when NUXT_PUBLIC_SCREENSHOT_MODE=true.
-// Reads from window.__SCREENSHOT_FIXTURE, which is injected by the Playwright
-// script via page.addInitScript before any page JS runs.
+// In-memory firebase/database, aliased in when NUXT_PUBLIC_SCREENSHOT_MODE=true:
+// by `yarn screenshot` and by the page tests in test/pages. The tree lives in
+// window.__SCREENSHOT_FIXTURE, which the Playwright script or the test sets
+// before the page mounts. Writes land in the same tree and notify listeners;
+// security rules are not applied (test/rules covers those).
 
-type FixtureData = Record<string, unknown>
+type Tree = Record<string, unknown>
 
 declare global {
   interface Window {
-    __SCREENSHOT_FIXTURE?: FixtureData
+    __SCREENSHOT_FIXTURE?: Tree
   }
 }
 
-function getFixture(): FixtureData {
-  return typeof window !== 'undefined' && window.__SCREENSHOT_FIXTURE
-    ? window.__SCREENSHOT_FIXTURE
-    : {}
+const LATENCY_MS = 50
+
+function tree(): Tree {
+  return (window.__SCREENSHOT_FIXTURE ??= {})
 }
 
-function getAtPath(data: FixtureData, path: string): unknown {
-  const parts = path.split('/').filter(Boolean)
-  let curr: unknown = data
-  for (const part of parts) {
-    if (curr == null || typeof curr !== 'object') return null
-    curr = (curr as FixtureData)[part]
+function segments(path: string): string[] {
+  return path.split('/').filter(Boolean)
+}
+
+function isTree(value: unknown): value is Tree {
+  return value !== null && typeof value === 'object'
+}
+
+function read(path: string): unknown {
+  let node: unknown = tree()
+  for (const key of segments(path)) node = isTree(node) ? node[key] : undefined
+  // RTDB has no empty nodes: a node without children reads as null
+  if (node == null || (isTree(node) && !Object.keys(node).length)) return null
+  return structuredClone(node)
+}
+
+function write(path: string, value: unknown) {
+  const keys = segments(path)
+  const last = keys.pop()!
+  let node = tree()
+  for (const key of keys) {
+    if (!isTree(node[key])) node[key] = {}
+    node = node[key] as Tree
   }
-  return curr ?? null
+  if (value === null) Reflect.deleteProperty(node, last)
+  else node[last] = structuredClone(value)
+}
+
+type Listener = {
+  ref: MockRef
+  callback: (snapshot: MockDataSnapshot) => void
+  lastSent?: string // JSON of the last value sent; unset until the first one
+}
+const listeners = new Set<Listener>()
+
+function send(listener: Listener) {
+  const value = read(listener.ref._path)
+  const json = JSON.stringify(value)
+  if (json === listener.lastSent) return
+  listener.lastSent = json
+  listener.callback(new MockDataSnapshot(value, listener.ref.key))
+}
+
+function notifyListeners() {
+  for (const listener of [...listeners])
+    if (listener.lastSent !== undefined) send(listener)
 }
 
 export class MockRef {
@@ -55,7 +95,7 @@ export function getDatabase(_app?: unknown) {
   return mockDatabaseInstance
 }
 
-export function ref(_db: unknown, path: string): MockRef {
+export function ref(_db: unknown, path = ''): MockRef {
   return new MockRef(path)
 }
 
@@ -68,30 +108,36 @@ export function onValue(
   callback: (snapshot: MockDataSnapshot) => void,
   _errorCallback?: (err: Error) => void
 ): () => void {
-  const value = getAtPath(getFixture(), dbRef._path)
-  // Defer so Vue's reactivity system is set up before data arrives
-  setTimeout(() => callback(new MockDataSnapshot(value, dbRef.key)), 50)
-  return () => {}
+  const listener: Listener = { ref: dbRef, callback }
+  listeners.add(listener)
+  setTimeout(() => {
+    if (listeners.has(listener)) send(listener)
+  }, LATENCY_MS)
+  return () => {
+    listeners.delete(listener)
+  }
 }
 
-export function get(dbRef: MockRef): Promise<MockDataSnapshot> {
-  const value = getAtPath(getFixture(), dbRef._path)
-  return Promise.resolve(new MockDataSnapshot(value, dbRef.key))
+export async function get(dbRef: MockRef): Promise<MockDataSnapshot> {
+  return new MockDataSnapshot(read(dbRef._path), dbRef.key)
 }
 
-export function set(_ref: MockRef, _value: unknown): Promise<void> {
-  return Promise.resolve()
+export async function set(dbRef: MockRef, value: unknown): Promise<void> {
+  write(dbRef._path, value)
+  notifyListeners()
 }
 
-export function remove(_ref: MockRef): Promise<void> {
-  return Promise.resolve()
+export function remove(dbRef: MockRef): Promise<void> {
+  return set(dbRef, null)
 }
 
-export function update(
-  _ref: unknown,
-  _updates?: Record<string, unknown>
+export async function update(
+  dbRef: MockRef,
+  updates: Record<string, unknown>
 ): Promise<void> {
-  return Promise.resolve()
+  for (const [path, value] of Object.entries(updates))
+    write(`${dbRef._path}/${path}`, value)
+  notifyListeners()
 }
 
 let _pushCounter = 0
