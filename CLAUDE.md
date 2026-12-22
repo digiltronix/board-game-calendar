@@ -23,7 +23,7 @@ Pre-commit hooks run `yarn lint` via husky + lint-staged. Commits must follow Co
 
 ### Screenshots
 
-`yarn screenshot /<route> --mobile` (or `--desktop`, `--full-page`). Saves to `screenshots/` (git-ignored). No Firebase credentials needed — dev server starts with all Firebase mocked, fake user `screenshot-uid-1` "Alex Johnson". Fixture data: `scripts/fixtures/default.json` (mirrors RTDB path structure); pass `--fixture path/to/custom.json` for overrides. After any `.vue` change, take a mobile screenshot before committing — most layout bugs hide on desktop.
+`yarn screenshot /<route> --mobile` (or `--desktop`, `--full-page`). Saves to `screenshots/` (git-ignored). No Firebase credentials needed — dev server starts with all Firebase mocked, fake user `screenshot-uid-1` "Alex Johnson". The mocks in `helpers/screenshot/` keep the fixture in memory and apply writes to it; the page tests share them. Fixture data: `scripts/fixtures/default.json` (mirrors RTDB path structure); pass `--fixture path/to/custom.json` for overrides. After any `.vue` change, take a mobile screenshot before committing — most layout bugs hide on desktop.
 
 ## Stack
 
@@ -255,7 +255,11 @@ The app is installable on Android/Chrome and can send web push notifications via
 
 ## Test Setup
 
-Unit tests live in `test/` (`Logo.spec.ts`, `authErrors.spec.ts`, `gatherings.spec.ts`, `calendar.spec.ts`, `collection.spec.ts`); security-rules tests in `test/rules/` run via `yarn test:rules` against the RTDB emulator (`vitest.rules.config.ts`). Vitest requires `environment: 'jsdom'` (set in `vitest.config.ts`). Vuetify must be inlined via `server.deps.inline: ['vuetify']` to avoid CSS import errors. Import `createVuetify` and pass it as a global plugin to `mount`.
+Unit tests live in `test/*.spec.ts`; page tests in `test/pages/`; security-rules tests in `test/rules/` run via `yarn test:rules` against the RTDB emulator (`vitest.rules.config.ts`). `yarn test` runs the first two as separate Vitest projects (`vitest.config.ts`).
+
+**Page tests** open the whole app (router, middleware, plugins, Vuetify) with `openApp(route, { data, callables, signedIn })` from `test/pages/app.ts`, act through the UI, and assert with `eventually(…)` on what the user sees and what was saved (`savedAt(path)`). They run in `@nuxt/test-utils`' `nuxt` environment on the same in-memory Firebase as `yarn screenshot` (`helpers/screenshot/`), so there is one fake to maintain: extend it there instead of mocking `firebase/*` per test. It does not apply security rules; `test/rules/` covers those.
+
+**Unit tests** use `environment: 'jsdom'`. Vuetify must be inlined via `server.deps.inline: ['vuetify']` to avoid CSS import errors. Import `createVuetify` and pass it as a global plugin to `mount`.
 
 ## Design Conventions
 
