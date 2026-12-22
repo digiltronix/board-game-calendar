@@ -14,6 +14,7 @@ declare module 'nuxt/app' {
       message: string,
       details?: Record<string, string>
     ) => void
+    $setAnalyticsUserId: (uid: string | null) => void
   }
 }
 

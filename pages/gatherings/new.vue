@@ -202,7 +202,12 @@ import helpers from '~/helpers/helpers'
 import { buildGameItems, guestChanges } from '~/helpers/gatherings'
 import { addressToLocation, savedLocationPlan } from '~/helpers/locations'
 import routes from '~/helpers/routes'
-import type { FormInstance, Game, Gathering } from '~/helpers/types'
+import type {
+  FormInstance,
+  Game,
+  Gathering,
+  GatheringGame,
+} from '~/helpers/types'
 
 // Edit (?id=) and new are separate forms: without a key per URL, Nuxt would
 // keep the edit form open when the user moves on to "New gathering"
@@ -260,7 +265,7 @@ const friendItems = ref<{ title: string; value: string }[]>([])
 const gameItems = ref<{ title: string; subtitle?: string; value: string }[]>(
   []
 )
-let gamesById: Record<string, Game> = {}
+let gamesById: Record<string, GatheringGame> = {}
 
 // Email invite state (non-user invitees)
 const emailInput = ref('')

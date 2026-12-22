@@ -207,7 +207,7 @@
           </v-list>
           <div
             v-if="
-              searchQuery?.length >= constants.MinSearchLength &&
+              (searchQuery?.length ?? 0) >= constants.MinSearchLength &&
               Object.keys(searchResults).length <= 0
             "
             class="empty-desc text-center mt-4"

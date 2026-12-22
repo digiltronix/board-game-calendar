@@ -114,12 +114,9 @@ export function buildGameItems(
   for (const { name, games } of friendCollections) {
     for (const game of games) {
       if (ownGames.some((owned) => owned.id === game.id)) continue
-      if (!gamesById[game.id]) {
-        gamesById[game.id] = game
-        ownerNames[game.id] = [name]
-      } else if (!ownerNames[game.id].includes(name)) {
-        ownerNames[game.id].push(name)
-      }
+      gamesById[game.id] ??= game
+      const owners = (ownerNames[game.id] ??= [])
+      if (!owners.includes(name)) owners.push(name)
     }
   }
 

@@ -74,10 +74,6 @@ export async function fetchSignInMethodsForEmail(): Promise<string[]> {
   return []
 }
 
-export async function linkWithCredential(): Promise<never> {
-  throw new Error('linkWithCredential is unavailable in screenshot mode')
-}
-
 export async function sendEmailVerification(): Promise<void> {}
 
 export async function sendPasswordResetEmail(): Promise<void> {}
@@ -88,9 +84,6 @@ export async function updateProfile(): Promise<void> {}
 
 export class GoogleAuthProvider {
   static PROVIDER_ID = 'google.com'
-  static credentialFromError(_error: unknown) {
-    return null
-  }
   providerId = 'google.com'
   addScope(_scope: string) {
     return this
@@ -102,9 +95,6 @@ export class GoogleAuthProvider {
 
 export class FacebookAuthProvider {
   static PROVIDER_ID = 'facebook.com'
-  static credentialFromError(_error: unknown) {
-    return null
-  }
   providerId = 'facebook.com'
 }
 

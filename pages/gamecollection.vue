@@ -200,7 +200,7 @@
                       color="warning"
                       active-color="warning"
                       @update:model-value="
-                        (val) => updateGameRating(entry.game, val)
+                        (val) => updateGameRating(entry.game, Number(val))
                       "
                     />
                     <div
@@ -299,7 +299,11 @@
                       active-color="warning"
                       @update:model-value="
                         (val) =>
-                          updateOpinionRating(entry.gameId, entry.name, val)
+                          updateOpinionRating(
+                            entry.gameId,
+                            entry.name,
+                            Number(val)
+                          )
                       "
                     />
                     <div class="event-actions game-item-actions">

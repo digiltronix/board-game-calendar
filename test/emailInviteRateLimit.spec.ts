@@ -6,9 +6,9 @@ const MAX = 20
 const T0 = 1_800_000_000_000
 
 const next = (
-  current: Parameters<typeof nextEmailInviteRateLimitState>[0],
+  current: ReturnType<typeof nextEmailInviteRateLimitState> | null,
   now = T0
-) => nextEmailInviteRateLimitState(current, now, WINDOW_MS, MAX)
+) => nextEmailInviteRateLimitState(current ?? null, now, WINDOW_MS, MAX)
 
 describe('nextEmailInviteRateLimitState', () => {
   it('starts a fresh window at count 1 when there is no prior state', () => {

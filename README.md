@@ -46,7 +46,7 @@ yarn lint
 yarn generate
 ```
 
-Deployed to GitHub Pages via GitHub Actions (`.github/workflows/cd.yml`) on push to `main`. Firebase Realtime Database security rules are also deployed automatically from `database.rules.json`.
+Deployed to GitHub Pages via GitHub Actions (`.github/workflows/cd.yml`) on push to `main`, after CI passes. Firebase Realtime Database security rules are also deployed automatically from `database.rules.json`.
 
 ## Data model
 

@@ -158,7 +158,7 @@ describe('buildGameItems', () => {
       [{ name: 'Alex', games: [game({ id: '1', name: 'Catan' })] }]
     )
     expect(items).toEqual([{ title: 'Catan', subtitle: undefined, value: '1' }])
-    expect(gamesById['1'].name).toBe('Catan')
+    expect(gamesById['1']?.name).toBe('Catan')
   })
 
   it('sorts items by title', () => {

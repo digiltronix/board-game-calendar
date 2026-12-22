@@ -1168,9 +1168,8 @@ function parseSignedRequest(
   signedRequest: string,
   appSecret: string
 ): string | null {
-  const parts = signedRequest.split('.')
-  if (parts.length !== 2) return null
-  const [encodedSig, encodedPayload] = parts
+  const [encodedSig, encodedPayload, ...rest] = signedRequest.split('.')
+  if (!encodedSig || !encodedPayload || rest.length) return null
 
   const sig = Buffer.from(encodedSig, 'base64url')
   const expected = createHmac('sha256', appSecret)

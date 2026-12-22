@@ -12,7 +12,8 @@
     "preinstall": "node -e \"if(process.env.npm_execpath.indexOf('yarn') === -1) throw new Error('You must use Yarn to install, not NPM')\"",
     "test": "vitest run",
     "test:rules": "npx firebase-tools emulators:exec --only database --project board-game-calendar-3ae94 'vitest run --config vitest.rules.config.ts'",
-    "screenshot": "node scripts/screenshot.mjs"
+    "screenshot": "node scripts/screenshot.mjs",
+    "typecheck": "nuxi typecheck"
   },
   "lint-staged": {
     "*.{js,ts,vue}": [
@@ -55,6 +56,7 @@
     "vite-plugin-vuetify": "^2.1.3",
     "vitest": "^4.1.10",
     "vue": "^3.5.39",
+    "vue-tsc": "^3.4.4",
     "vuetify": "^4.1.4",
     "vuetify-nuxt-module": "^0.19.5"
   },
