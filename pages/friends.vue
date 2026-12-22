@@ -273,9 +273,13 @@ onMounted(() => {
   unsubscribe = onValue(
     friendsRef,
     async (snapshot) => {
-      const ids = snapshot.val()
-      loading.value = false
-      friends.value = ids ? await fetchProfiles(ids) : []
+      try {
+        friends.value = await fetchProfiles(snapshot.val() ?? {})
+      } catch (err) {
+        showError(err)
+      } finally {
+        loading.value = false
+      }
     },
     (err) => {
       loading.value = false
@@ -290,11 +294,7 @@ onMounted(() => {
       incomingRequests.value = ids ? await fetchProfiles(ids) : []
     },
     showError
-  )
-  setTimeout(() => {
-    loading.value = false
-  }, constants.LoadingTimeoutInMs)
-})
+  )})
 
 onUnmounted(() => {
   unsubscribe?.()

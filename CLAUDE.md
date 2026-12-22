@@ -260,7 +260,7 @@ The app is installable on Android/Chrome and can send web push notifications via
 
 Unit tests live in `test/*.spec.ts`; page tests in `test/pages/`; security-rules tests in `test/rules/` run via `yarn test:rules` against the RTDB emulator (`vitest.rules.config.ts`). `yarn test` runs the first two as separate Vitest projects (`vitest.config.ts`).
 
-**Page tests** open the whole app (router, middleware, plugins, Vuetify) with `openApp(route, { data, callables, signedIn })` from `test/pages/app.ts`, act through the UI, and assert with `eventually(…)` on what the user sees and what was saved (`savedAt(path)`). They run in `@nuxt/test-utils`' `nuxt` environment on the same in-memory Firebase as `yarn screenshot` (`helpers/screenshot/`), so there is one fake to maintain: extend it there instead of mocking `firebase/*` per test. It does not apply security rules; `test/rules/` covers those.
+**Page tests** open the whole app (router, middleware, plugins, Vuetify) with `openApp(route, { data, callables, signedIn, latency })` from `test/pages/app.ts`, act through the UI, and assert with `eventually(…)` on what the user sees and what was saved (`savedAt(path)`). They run in `@nuxt/test-utils`' `nuxt` environment on the same in-memory Firebase as `yarn screenshot` (`helpers/screenshot/`), so there is one fake to maintain: extend it there instead of mocking `firebase/*` per test. It does not apply security rules; `test/rules/` covers those.
 
 **Unit tests** use `environment: 'jsdom'`. Vuetify must be inlined via `server.deps.inline: ['vuetify']` to avoid CSS import errors. Import `createVuetify` and pass it as a global plugin to `mount`.
 
@@ -353,7 +353,7 @@ Override these per-instance only when there's a clear reason (e.g., `variant="te
 
 ### Page structure pattern
 
-Every authenticated page: `v-row justify="center"` → `v-col cols="12" sm="11" md="9" lg="6"` (lg="7" for wider) → `v-card` → `v-card-title class="page-card-title"` (icon + `h1.page-title` + `.page-header-actions`) → `v-divider` → `v-card-text` with loading/content split → `<Snackbar ref="snackbar" />` after the card. See any existing page for the exact structure.
+Every authenticated page: `v-row justify="center"` → `v-col cols="12" sm="11" md="9" lg="6"` (lg="7" for wider) → `v-card` → `v-card-title class="page-card-title"` (icon + `h1.page-title` + `.page-header-actions`) → `v-divider` → `v-card-text` with loading/content split → `<Snackbar ref="snackbar" />` after the card. See any existing page for the exact structure. End loading only when the data or an error arrives, never on a timer: a page that gives up early shows, and can save, blanks as if they were real.
 
 ### Event / gathering card pattern
 

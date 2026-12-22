@@ -11,7 +11,7 @@
             variant="elevated"
             color="primary"
             size="small"
-            @click.stop="editable = true"
+            @click.stop="startEditing"
           >
             <v-icon start>$pencil</v-icon>Edit
           </v-btn>
@@ -36,14 +36,14 @@
         <v-card-text v-else-if="editable" class="pa-6">
           <v-form ref="profileForm">
             <v-text-field
-              v-model="profile.name"
+              v-model="form.name"
               :label="labels.name"
               :rules="[validation.isRequired]"
               prepend-inner-icon="$accountOutline"
               class="mb-1"
             />
             <v-text-field
-              v-model="profile.phoneNumber"
+              v-model="form.phoneNumber"
               :label="labels.phoneNumber"
               :rules="[validation.isPhone]"
               prepend-inner-icon="$phoneOutline"
@@ -59,13 +59,13 @@
               class="mb-1"
             />
             <v-textarea
-              v-model="profile.address"
+              v-model="form.address"
               :label="labels.address"
               prepend-inner-icon="$mapMarkerOutline"
               rows="3"
             />
             <v-text-field
-              v-model="profile.maxPeople"
+              v-model="form.maxPeople"
               type="number"
               :label="labels.maxPeople"
               :rules="[validation.isMaxPeople]"
@@ -143,7 +143,10 @@
                 class="app-status app-status--muted"
               >
                 <v-icon size="20">$bellOutline</v-icon>
-                <span>Notifications blocked — enable them in your browser settings</span>
+                <span
+                  >Notifications blocked — enable them in your browser
+                  settings</span
+                >
               </div>
             </div>
           </template>
@@ -160,19 +163,11 @@ import { ref as dbRef, onValue, update } from 'firebase/database'
 import { parsePhoneNumber } from 'awesome-phonenumber'
 import Snackbar from '~/components/Snackbar.vue'
 import helpers from '~/helpers/helpers'
-import constants from '~/helpers/constants'
 import type { FormInstance } from '~/helpers/types'
 
 useHead({ title: 'Profile' })
 
-// name lives in the public profiles/{uid} node; the rest under owner-only
-// users/{uid}; email comes from the auth account and isn't stored directly
-type UserProfile = {
-  name: string
-  phoneNumber: string
-  address: string
-  maxPeople: number
-}
+type ProfileField = 'name' | 'phoneNumber' | 'address' | 'maxPeople'
 
 const labels = {
   name: 'Name',
@@ -198,13 +193,33 @@ const db = nuxtApp.$db
 const snackbar = ref<InstanceType<typeof Snackbar> | null>(null)
 const profileForm = ref<FormInstance | null>(null)
 const editable = ref(false)
-const loading = ref(true)
-const profile = reactive<UserProfile>({
+
+const uid = userStore.user!.uid
+// name is public; the rest is owner-only. The email comes from the auth
+// account and isn't edited here
+const paths: Record<ProfileField, string> = {
+  name: `profiles/${uid}/name`,
+  phoneNumber: `users/${uid}/phoneNumber`,
+  address: `users/${uid}/address`,
+  maxPeople: `users/${uid}/maxPeople`,
+}
+const fields = Object.keys(paths) as ProfileField[]
+const blank = (): Record<ProfileField, string> => ({
   name: '',
   phoneNumber: '',
   address: '',
-  maxPeople: 0,
+  maxPeople: '',
 })
+// The profile as stored, kept live
+const profile = reactive(blank())
+// Until every field has arrived there is nothing to edit: saving the form any
+// earlier would replace the real values with blanks
+const awaited = ref(new Set(fields))
+const loading = computed(() => awaited.value.size > 0)
+
+// What the user is typing, and what it was when they started
+const form = reactive(blank())
+const original = blank()
 
 const profileFields = computed(() => [
   { icon: '$account', label: labels.name, value: profile.name },
@@ -219,7 +234,7 @@ const profileFields = computed(() => [
   {
     icon: '$accountMultipleCheck',
     label: labels.maxPeople,
-    value: profile.maxPeople != null ? String(profile.maxPeople) : '',
+    value: profile.maxPeople,
   },
 ])
 
@@ -240,90 +255,73 @@ const validation = {
     'Must be a whole number between 0 and 1000',
 }
 
-let unsubscribe: (() => void) | null = null
-let unsubscribePublic: (() => void) | null = null
-// the stored search email: written at sign-in once the address is verified;
-// the save flow preserves it rather than recomputing (see updateProfile)
-let storedQueryableEmail: string | null = null
+function showError(err: unknown) {
+  snackbar.value?.showSnackbarWithMessage(
+    helpers.handleError(err).message,
+    true
+  )
+}
+
+let unsubscribes: (() => void)[] = []
 
 onMounted(() => {
-  const uid = userStore.user!.uid
-  function showLoadError(err: unknown) {
-    loading.value = false
-    snackbar.value?.showSnackbarWithMessage(
-      helpers.handleError(err).message,
-      true
+  unsubscribes = fields.map((field) =>
+    onValue(
+      dbRef(db, paths[field]),
+      (snapshot) => {
+        profile[field] = String(snapshot.val() ?? '')
+        awaited.value.delete(field)
+      },
+      showError
     )
-  }
-  unsubscribe = onValue(
-    dbRef(db, `users/${uid}`),
-    (snapshot) => {
-      const val = snapshot.val()
-      if (val) Object.assign(profile, val)
-      loading.value = false
-    },
-    showLoadError
   )
-  unsubscribePublic = onValue(
-    dbRef(db, `profiles/${uid}`),
-    (snapshot) => {
-      const val = snapshot.val()
-      profile.name = val?.name ?? ''
-      storedQueryableEmail = val?.queryableEmail ?? null
-    },
-    showLoadError
-  )
-  setTimeout(() => {
-    loading.value = false
-  }, constants.LoadingTimeoutInMs)
 })
 
 onUnmounted(() => {
-  unsubscribe?.()
-  unsubscribePublic?.()
+  for (const unsubscribe of unsubscribes) unsubscribe()
 })
+
+function startEditing() {
+  Object.assign(original, profile)
+  Object.assign(form, profile)
+  editable.value = true
+}
 
 function removeNewLines(str: string): string {
   return str.replace(/\n/g, ' ')
+}
+
+// Only what the user changed, so that a save can't undo an edit made on
+// another device meanwhile. Empty fields are deleted.
+function profileChanges() {
+  const changed = (field: ProfileField) => form[field] !== original[field]
+  const changes: Record<string, string | number | null> = {}
+  if (changed('name')) {
+    changes[paths.name] = form.name
+    changes[`profiles/${uid}/queryableName`] = form.name.toLowerCase()
+  }
+  if (changed('phoneNumber')) {
+    const national =
+      parsePhoneNumber(form.phoneNumber, { regionCode: 'US' }).number
+        ?.national ?? null
+    changes[paths.phoneNumber] = national
+    changes[`profiles/${uid}/queryablePhone`] =
+      national?.replace(/\D/g, '') ?? null
+  }
+  if (changed('address')) changes[paths.address] = form.address || null
+  if (changed('maxPeople'))
+    changes[paths.maxPeople] = form.maxPeople ? Number(form.maxPeople) : null
+  return changes
 }
 
 async function updateProfile() {
   try {
     const result = await profileForm.value?.validate()
     if (!result?.valid) return
-    const uid = userStore.user!.uid
-    const nationalPhone = profile.phoneNumber
-      ? (parsePhoneNumber(profile.phoneNumber, { regionCode: 'US' }).number
-          ?.national ?? null)
-      : null
-    // the public node is replaced wholesale (the form covers all its fields);
-    // omitted keys — e.g. a cleared phone — are thereby deleted. The search
-    // email is preserved as stored, not recomputed: the rules only accept a
-    // *new* value from a freshly verified token, which sign-in handles
-    const publicProfile: Record<string, string> = {
-      name: profile.name,
-      queryableName: profile.name.toLowerCase(),
-    }
-    if (storedQueryableEmail)
-      publicProfile.queryableEmail = storedQueryableEmail
-    if (nationalPhone)
-      publicProfile.queryablePhone = nationalPhone.replace(/\D/g, '')
-    await update(dbRef(db), {
-      [`profiles/${uid}`]: publicProfile,
-      [`users/${uid}/phoneNumber`]: nationalPhone,
-      [`users/${uid}/address`]: profile.address,
-      // v-text-field type="number" still models a string; rules require a number
-      [`users/${uid}/maxPeople`]:
-        profile.maxPeople != null && `${profile.maxPeople}` !== ''
-          ? Number(profile.maxPeople)
-          : null,
-    })
+    await update(dbRef(db), profileChanges())
     editable.value = false
   } catch (err) {
-    snackbar.value?.showSnackbarWithMessage(
-      helpers.handleError(err).message,
-      true
-    )
+    showError(err)
   }
 }
 
@@ -338,16 +336,11 @@ async function enableNotifications() {
   try {
     const ok = await enableNotificationsRequest()
     snackbar.value?.showSnackbarWithMessage(
-      ok
-        ? 'Notifications enabled'
-        : 'Notifications permission was not granted',
+      ok ? 'Notifications enabled' : 'Notifications permission was not granted',
       !ok
     )
   } catch (err) {
-    snackbar.value?.showSnackbarWithMessage(
-      helpers.handleError(err).message,
-      true
-    )
+    showError(err)
   }
 }
 
@@ -361,10 +354,7 @@ async function disableNotifications() {
       !ok
     )
   } catch (err) {
-    snackbar.value?.showSnackbarWithMessage(
-      helpers.handleError(err).message,
-      true
-    )
+    showError(err)
   }
 }
 </script>
