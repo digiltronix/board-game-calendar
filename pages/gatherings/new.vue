@@ -210,6 +210,10 @@ import type {
   GuestResponse,
 } from '~/helpers/types'
 
+// Edit (?id=) and new are separate forms: without a key per URL, Nuxt would
+// keep the edit form open when the user moves on to "New gathering"
+definePageMeta({ key: (route) => route.fullPath })
+
 const userStore = useUserStore()
 const router = useRouter()
 const route = useRoute()

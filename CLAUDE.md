@@ -48,6 +48,8 @@ Nuxt 4.4 + Vue 3.5 + Vuetify 4.1 (MD3, dark theme) + Pinia 3 + Firebase RTDB (no
 
 `/privacy`, `/terms` and `/data-deletion` are public: they're whitelisted alongside `index`/`signin` in `middleware/auth.global.ts`, and linked from the footer (`/privacy`, `/terms`) / the privacy policy (`/data-deletion`).
 
+Nuxt keeps a page mounted when only the query changes. A page that shows something else for another query needs `definePageMeta({ key: (route) => route.fullPath })`, as `gatherings/new.vue` (`?id=`) and `gamecollection.vue` (`?uid=`) have.
+
 ### Privacy / cookie consent
 
 Analytics is **opt-in** — `plugins/01-firebase.client.ts` does not load `firebase/analytics` until consent is `'granted'` (stored in `localStorage` under `bgc-cookie-consent` via `useCookieConsent.ts`). App Check/reCAPTCHA and Auth are strictly-necessary and always on. Update `pages/privacy.vue` when changing what data is collected.
