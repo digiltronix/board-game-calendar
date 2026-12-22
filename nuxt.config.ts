@@ -20,7 +20,7 @@ export default defineNuxtConfig({
       title: 'Board Game Calendar',
       htmlAttrs: { lang: 'en' },
       style: [
-        { innerHTML: 'html,body{background-color:#0E1A12}', type: 'text/css' },
+        { innerHTML: 'html,body{background-color:#0E1A12}' },
       ],
       meta: [
         { charset: 'utf-8' },
