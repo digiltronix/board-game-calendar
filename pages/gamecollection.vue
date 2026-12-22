@@ -493,6 +493,9 @@ import {
   type CollectionSort,
 } from '~/helpers/collection'
 
+// A friend's collection (?uid=) and your own are separate pages: without a key
+// per URL, Nuxt would keep showing the friend's games as yours
+definePageMeta({ key: (route) => route.fullPath })
 useHead({ title: 'Game collection' })
 
 type ActiveArea = 'collection' | 'addGame' | 'addOpinion'
