@@ -16,22 +16,48 @@
           </v-btn>
         </v-card-title>
         <v-divider />
-        <v-card-text v-if="loading" class="pa-8">
+        <v-alert
+          v-if="unmatchedInvite"
+          type="warning"
+          variant="tonal"
+          closable
+          class="ma-6 mb-0"
+          @click:close="unmatchedInvite = null"
+        >
+          We couldn't find this invite for
+          {{ userStore.user?.email ?? 'this account' }}. If it was sent to
+          another address, switch to that account.
+          <div class="event-actions mt-2">
+            <v-btn size="small" color="primary" @click="switchAccount">
+              Switch account
+            </v-btn>
+          </div>
+        </v-alert>
+        <v-card-text v-if="linkedInvite" class="pa-8">
+          <v-progress-linear
+            indeterminate
+            color="primary"
+            aria-label="Answering the invite"
+          />
+          <div class="empty-desc text-center mt-4">
+            {{
+              linkedInvite.response === 'accepted'
+                ? 'Accepting the invite…'
+                : 'Declining the invite…'
+            }}
+          </div>
+        </v-card-text>
+        <v-card-text
+          v-else-if="isEmpty && (loading || loadingEmailInvites)"
+          class="pa-8"
+        >
           <v-progress-linear
             indeterminate
             color="primary"
             aria-label="Loading gatherings"
           />
         </v-card-text>
-        <v-card-text
-          v-else-if="
-            !hosting.length &&
-            !invited.length &&
-            !past.length &&
-            !pendingEmailInvites.length
-          "
-          class="pa-6"
-        >
+        <v-card-text v-else-if="isEmpty" class="pa-6">
           <div class="empty-state">
             <v-icon size="64" color="primary" class="mb-4" style="opacity: 0.3"
               >$calendarBlankOutline</v-icon
@@ -71,7 +97,10 @@
                 <v-icon size="16" class="mr-1">$account</v-icon>Hosted by
                 {{ invite.host }}
               </div>
-              <div v-if="invite.location" class="event-line event-line--text mb-3">
+              <div
+                v-if="invite.location"
+                class="event-line event-line--text mb-3"
+              >
                 <v-icon size="16" class="mr-1">$mapMarkerOutline</v-icon>
                 <span class="event-text">{{ invite.location }}</span>
               </div>
@@ -133,11 +162,17 @@
                   >{{ formatDatetime(gathering.datetime) }}</span
                 >
               </div>
-              <div v-if="gathering.location" class="event-line event-line--text mb-3">
+              <div
+                v-if="gathering.location"
+                class="event-line event-line--text mb-3"
+              >
                 <v-icon size="16" class="mr-1">$mapMarkerOutline</v-icon>
                 <span class="event-text">{{ gathering.location }}</span>
               </div>
-              <div v-if="gathering.notes" class="event-line event-line--text mb-3">
+              <div
+                v-if="gathering.notes"
+                class="event-line event-line--text mb-3"
+              >
                 <v-icon size="16" class="mr-1">$noteTextOutline</v-icon>
                 <span class="event-text">{{ gathering.notes }}</span>
               </div>
@@ -172,8 +207,8 @@
                 </v-chip>
               </div>
               <div v-else class="event-line mb-3">
-                <v-icon size="16" class="mr-1">$accountGroup</v-icon>No
-                guests invited yet
+                <v-icon size="16" class="mr-1">$accountGroup</v-icon>No guests
+                invited yet
               </div>
               <div class="event-actions">
                 <v-btn
@@ -262,6 +297,12 @@
                   class="text-capitalize"
                   >{{ gathering.state }}</v-chip
                 >
+                <v-chip
+                  :color="responseColor(myResponse(gathering))"
+                  size="small"
+                  variant="tonal"
+                  >{{ responseLabel(myResponse(gathering)) }}</v-chip
+                >
                 <span class="event-line"
                   ><v-icon size="16" class="mr-1">$clockOutline</v-icon
                   >{{ formatDatetime(gathering.datetime) }}</span
@@ -271,11 +312,17 @@
                 <v-icon size="16" class="mr-1">$account</v-icon>Hosted by
                 {{ names[gathering.host] ?? '…' }}
               </div>
-              <div v-if="gathering.location" class="event-line event-line--text mb-3">
+              <div
+                v-if="gathering.location"
+                class="event-line event-line--text mb-3"
+              >
                 <v-icon size="16" class="mr-1">$mapMarkerOutline</v-icon>
                 <span class="event-text">{{ gathering.location }}</span>
               </div>
-              <div v-if="gathering.notes" class="event-line event-line--text mb-3">
+              <div
+                v-if="gathering.notes"
+                class="event-line event-line--text mb-3"
+              >
                 <v-icon size="16" class="mr-1">$noteTextOutline</v-icon>
                 <span class="event-text">{{ gathering.notes }}</span>
               </div>
@@ -343,7 +390,9 @@
           </template>
 
           <div
-            v-if="!hosting.length && !invited.length && !pendingEmailInvites.length"
+            v-if="
+              !hosting.length && !invited.length && !pendingEmailInvites.length
+            "
             class="empty-desc text-center py-4"
           >
             No upcoming gatherings — host one or get invited.
@@ -430,18 +479,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { ref as dbRef, onValue, update, set, remove } from 'firebase/database'
+import { ref, computed, watch } from 'vue'
+import { ref as dbRef, update, set, remove } from 'firebase/database'
 import { httpsCallable } from 'firebase/functions'
 import Snackbar from '~/components/Snackbar.vue'
 import helpers from '~/helpers/helpers'
 import routes from '~/helpers/routes'
-import constants from '~/helpers/constants'
 import {
   splitGatherings,
   stateColor,
   responseColor,
   responseIcon,
+  responseLabel,
   formatDatetime,
   type GatheringWithId,
 } from '~/helpers/gatherings'
@@ -476,25 +525,37 @@ const logEvent = nuxtApp.$logEvent
 const functions = nuxtApp.$functions
 
 const snackbar = ref<InstanceType<typeof Snackbar> | null>(null)
-// gatherings are readable only by their participants, so the calendar follows
-// the user's own userGatherings/{uid} index and listens to each entry
-const gatheringsById = ref<Record<string, Gathering>>({})
-const loading = ref(true)
-let unsubscribeIndex: (() => void) | null = null
-const gatheringListeners = new Map<string, () => void>()
 
 const uid = userStore.user!.uid
+const { gatherings, loading } = useMyGatherings(uid, showError)
 const { names, resolveNames, guestEntries } = useGatheringDisplay()
 
-// Invites found via listMyEmailInvites — see the watch(loading, ...) below
-// for when this gets (re)fetched.
+// Invites found via listMyEmailInvites
 const pendingEmailInvites = ref<EmailInviteSummary[]>([])
+const loadingEmailInvites = ref(true)
 const respondingInviteIds = ref<Set<string>>(new Set())
 
-// Email "Accept"/"Decline" buttons deep-link here as
-// /calendar?id={gatheringId}&respond=accepted|declined. The RSVP is applied
-// once the gathering loads and we confirm the user is one of its invited guests.
-const pendingRsvp = ref<{ id: string; response: GuestResponse } | null>(null)
+// An invite email's "Accept"/"Decline" button opens
+// /calendar?id={gatheringId}&respond=accepted|declined
+type LinkedInvite = { id: string; response: GuestResponse }
+// The answer from such a link, until it is saved or refused
+const linkedInvite = ref(readLinkedInvite())
+// A link that isn't for the signed-in account
+const unmatchedInvite = ref<LinkedInvite | null>(null)
+
+function readLinkedInvite(): LinkedInvite | null {
+  const { id, respond } = route.query
+  if (typeof id !== 'string') return null
+  if (respond !== 'accepted' && respond !== 'declined') return null
+  return { id, response: respond }
+}
+
+function showError(err: unknown) {
+  snackbar.value?.showSnackbarWithMessage(
+    helpers.handleError(err).message,
+    true
+  )
+}
 
 function appUrl(): string {
   return window.location.origin
@@ -518,85 +579,6 @@ function addToApple(gathering: GatheringWithId) {
   logEvent('gathering_add_to_calendar', { provider: 'ics' })
 }
 
-function clearRsvpQuery() {
-  if (route.query.respond || route.query.id) {
-    void router.replace({ path: routes.calendar })
-  }
-}
-
-function dropGathering(id: string) {
-  const { [id]: _gone, ...rest } = gatheringsById.value
-  gatheringsById.value = rest
-}
-
-function watchGathering(id: string) {
-  const unsubscribe = onValue(
-    dbRef(db, `gatherings/${id}`),
-    (snapshot) => {
-      const val = snapshot.val() as Gathering | null
-      if (val) gatheringsById.value = { ...gatheringsById.value, [id]: val }
-      else dropGathering(id)
-    },
-    () => {
-      // unreadable: deleted or uninvited with the pointer left behind —
-      // drop it and clean up our own dangling index entry
-      dropGathering(id)
-      gatheringListeners.get(id)?.()
-      gatheringListeners.delete(id)
-      void remove(dbRef(db, `userGatherings/${uid}/${id}`)).catch(() => {})
-    }
-  )
-  gatheringListeners.set(id, unsubscribe)
-}
-
-onMounted(() => {
-  const respondParam = route.query.respond
-  const idParam = route.query.id
-  if (
-    (respondParam === 'accepted' || respondParam === 'declined') &&
-    typeof idParam === 'string'
-  ) {
-    pendingRsvp.value = { id: idParam, response: respondParam }
-  }
-  unsubscribeIndex = onValue(
-    dbRef(db, `userGatherings/${uid}`),
-    (snapshot) => {
-      loading.value = false
-      const ids = new Set(Object.keys(snapshot.val() ?? {}))
-      for (const id of ids) if (!gatheringListeners.has(id)) watchGathering(id)
-      for (const [id, unsubscribe] of gatheringListeners) {
-        if (!ids.has(id)) {
-          unsubscribe()
-          gatheringListeners.delete(id)
-          dropGathering(id)
-        }
-      }
-    },
-    (err) => {
-      loading.value = false
-      snackbar.value?.showSnackbarWithMessage(
-        helpers.handleError(err).message,
-        true
-      )
-    }
-  )
-  setTimeout(() => {
-    loading.value = false
-  }, constants.LoadingTimeoutInMs)
-})
-
-onUnmounted(() => {
-  unsubscribeIndex?.()
-  for (const unsubscribe of gatheringListeners.values()) unsubscribe()
-  gatheringListeners.clear()
-})
-
-const gatherings = computed<GatheringWithId[]>(() =>
-  Object.entries(gatheringsById.value).map(([id, gathering]) => ({
-    id,
-    ...gathering,
-  }))
-)
 // The past/upcoming cutoff is fixed at page load; fine for a page visit.
 const loadedAt = new Date()
 const sections = computed(() =>
@@ -605,27 +587,34 @@ const sections = computed(() =>
 const hosting = computed(() => sections.value.hosting)
 const invited = computed(() => sections.value.invited)
 const past = computed(() => sections.value.past)
+const isEmpty = computed(
+  () =>
+    !hosting.value.length &&
+    !invited.value.length &&
+    !past.value.length &&
+    !pendingEmailInvites.value.length
+)
 const showPast = ref(false)
 
 watch(sections, (value) => {
   void resolveNames(value)
 })
 
-// Shared by the deep-link RSVP flow below and the "Pending invites" section:
-// calls the acceptEmailInvite Cloud Function, which converts an emailInvites
-// entry into a proper guest entry (and removes it from emailInviteIndex).
-// Runs as admin, so it bypasses the mutual-friendship check entirely.
-async function callAcceptEmailInvite(
+// Converts an emailInvites entry into a guest entry with this response. Runs
+// as admin in the acceptEmailInvite Cloud Function, so it needs no friendship.
+// Resolves to null when saved, otherwise to the function's error code and a
+// message for the user.
+async function acceptEmailInvite(
   gatheringId: string,
   response: GuestResponse
-): Promise<{ ok: true } | { ok: false; message: string }> {
+): Promise<{ code?: string; message: string } | null> {
   try {
     const fn = httpsCallable<
       { gatheringId: string; response: string },
       { success: boolean }
     >(functions, 'acceptEmailInvite')
     await fn({ gatheringId, response })
-    return { ok: true }
+    return null
   } catch (err) {
     const code = (err as { code?: string })?.code
     const message =
@@ -634,24 +623,54 @@ async function callAcceptEmailInvite(
         : code === 'functions/failed-precondition'
           ? 'This gathering has been canceled.'
           : helpers.handleError(err).message
-    return { ok: false, message }
+    return { code, message }
   }
 }
 
-// When a user follows an email invite link but isn't yet a registered guest,
-// convert their email invite into a proper guest entry. The userGatherings
-// index update inside the function then triggers the index listener, which
-// calls watchGathering — after which the RSVP watcher below applies the
-// response normally.
-async function tryAcceptEmailInvite() {
-  const intent = pendingRsvp.value
-  if (!intent || gatheringsById.value[intent.id]) return
-  const result = await callAcceptEmailInvite(intent.id, intent.response)
-  if (!result.ok) {
-    pendingRsvp.value = null
-    clearRsvpQuery()
-    snackbar.value?.showSnackbarWithMessage(result.message, true)
+function showResponseSaved(response: GuestResponse) {
+  snackbar.value?.showSnackbarWithMessage(
+    response === 'accepted'
+      ? 'You accepted the invitation.'
+      : 'You declined the invitation.',
+    false
+  )
+}
+
+// Must run once the gatherings have loaded: only then does a missing one mean
+// the user isn't a guest yet, rather than that it hasn't arrived.
+async function answerLinkedInvite({ id, response }: LinkedInvite) {
+  const gathering = gatherings.value.find((g) => g.id === id)
+  if (gathering?.host === uid) return
+  if (gathering?.state === 'canceled') {
+    snackbar.value?.showSnackbarWithMessage(
+      'This gathering has been canceled.',
+      true
+    )
+  } else if (gathering) {
+    if (await respond(gathering, response)) showResponseSaved(response)
+  } else {
+    const failure = await acceptEmailInvite(id, response)
+    if (!failure) {
+      logEvent('gathering_rsvp', { response, source: 'email_invite_link' })
+      showResponseSaved(response)
+    } else if (failure.code === 'functions/not-found') {
+      unmatchedInvite.value = { id, response }
+    } else {
+      snackbar.value?.showSnackbarWithMessage(failure.message, true)
+    }
   }
+}
+
+// Signs out and comes back to the same invite link after signing in again
+async function switchAccount() {
+  if (!unmatchedInvite.value) return
+  const { id, response } = unmatchedInvite.value
+  const inviteLink = router.resolve({
+    path: routes.calendar,
+    query: { id, respond: response },
+  }).fullPath
+  await userStore.signOut()
+  await router.push({ path: routes.signIn, query: { redirect: inviteLink } })
 }
 
 // Finds emailInvites the signed-in verified address matches, for guests who
@@ -668,6 +687,8 @@ async function loadEmailInvites() {
     pendingEmailInvites.value = result.data.invites ?? []
   } catch (err) {
     helpers.handleError(err)
+  } finally {
+    loadingEmailInvites.value = false
   }
 }
 
@@ -679,67 +700,40 @@ async function respondToEmailInvite(
   respondingInviteIds.value = new Set(respondingInviteIds.value).add(
     invite.gatheringId
   )
-  const result = await callAcceptEmailInvite(invite.gatheringId, response)
+  const failure = await acceptEmailInvite(invite.gatheringId, response)
   const next = new Set(respondingInviteIds.value)
   next.delete(invite.gatheringId)
   respondingInviteIds.value = next
-  if (!result.ok) {
-    snackbar.value?.showSnackbarWithMessage(result.message, true)
+  if (failure) {
+    snackbar.value?.showSnackbarWithMessage(failure.message, true)
     return
   }
   pendingEmailInvites.value = pendingEmailInvites.value.filter(
     (i) => i.gatheringId !== invite.gatheringId
   )
   logEvent('gathering_rsvp', { response, source: 'email_invite_inbox' })
-  snackbar.value?.showSnackbarWithMessage(
-    response === 'accepted'
-      ? 'You accepted the invitation.'
-      : 'You declined the invitation.',
-    false
-  )
+  showResponseSaved(response)
 }
 
-watch(loading, async (isLoading) => {
-  if (isLoading) return
-  if (pendingRsvp.value) await tryAcceptEmailInvite()
-  void loadEmailInvites()
-})
+watch(
+  loading,
+  async () => {
+    if (linkedInvite.value) {
+      await answerLinkedInvite(linkedInvite.value)
+      linkedInvite.value = null
+      // Unless the user has moved on, drop the answered link from the URL
+      if (router.currentRoute.value.query.respond)
+        await router.replace({ path: routes.calendar })
+    }
+    // After the link is answered, so its invite isn't listed as pending too
+    await loadEmailInvites()
+  },
+  { once: true }
+)
 
-// Apply an email-deep-linked RSVP once its gathering has loaded. Fires when
-// gatherings arrive (or when the intent is first set).
-watch([gatheringsById, pendingRsvp], async () => {
-  const intent = pendingRsvp.value
-  if (!intent) return
-  const gathering = gatheringsById.value[intent.id]
-  if (!gathering) return // not loaded yet (or the user isn't a participant)
-  // Only invited guests can RSVP; hosts and non-invitees are ignored.
-  if (gathering.host === uid || !(uid in (gathering.guests ?? {}))) {
-    pendingRsvp.value = null
-    clearRsvpQuery()
-    return
-  }
-  const { response } = intent
-  pendingRsvp.value = null // clear before awaiting to avoid re-entry
-  if (gathering.state === 'canceled') {
-    snackbar.value?.showSnackbarWithMessage(
-      'This gathering has been canceled.',
-      true
-    )
-    clearRsvpQuery()
-    return
-  }
-  await respond({ id: intent.id, ...gathering }, response)
-  snackbar.value?.showSnackbarWithMessage(
-    response === 'accepted'
-      ? 'You accepted the invitation.'
-      : 'You declined the invitation.',
-    false
-  )
-  clearRsvpQuery()
-})
-
-function myResponse(gathering: Gathering): GuestResponse | undefined {
-  return gathering.guests?.[uid]
+// Only for gatherings the user is a guest of, as in the "Invited" section
+function myResponse(gathering: Gathering): GuestResponse {
+  return gathering.guests![uid]!
 }
 
 async function setState(gathering: GatheringWithId, state: GatheringState) {
@@ -747,22 +741,21 @@ async function setState(gathering: GatheringWithId, state: GatheringState) {
     await update(dbRef(db, `gatherings/${gathering.id}`), { state })
     logEvent('gathering_state_changed', { state })
   } catch (err) {
-    snackbar.value?.showSnackbarWithMessage(
-      helpers.handleError(err).message,
-      true
-    )
+    showError(err)
   }
 }
 
-async function respond(gathering: GatheringWithId, response: GuestResponse) {
+async function respond(
+  gathering: GatheringWithId,
+  response: GuestResponse
+): Promise<boolean> {
   try {
     await set(dbRef(db, `gatherings/${gathering.id}/guests/${uid}`), response)
     logEvent('gathering_rsvp', { response })
+    return true
   } catch (err) {
-    snackbar.value?.showSnackbarWithMessage(
-      helpers.handleError(err).message,
-      true
-    )
+    showError(err)
+    return false
   }
 }
 
@@ -780,10 +773,7 @@ async function deleteGathering(gathering: GatheringWithId) {
     await update(dbRef(db), updates)
     logEvent('gathering_deleted')
   } catch (err) {
-    snackbar.value?.showSnackbarWithMessage(
-      helpers.handleError(err).message,
-      true
-    )
+    showError(err)
   }
 }
 
@@ -798,10 +788,7 @@ async function removeFromMyCalendar(gathering: GatheringWithId) {
     await remove(dbRef(db, `userGatherings/${uid}/${gathering.id}`))
     logEvent('gathering_removed_from_calendar')
   } catch (err) {
-    snackbar.value?.showSnackbarWithMessage(
-      helpers.handleError(err).message,
-      true
-    )
+    showError(err)
   }
 }
 </script>

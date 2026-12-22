@@ -43,7 +43,9 @@ export function acceptedCount(gathering: Gathering): number {
 }
 
 export function isFull(gathering: Gathering): boolean {
-  return gathering.maxGuests > 0 && acceptedCount(gathering) >= gathering.maxGuests
+  return (
+    gathering.maxGuests > 0 && acceptedCount(gathering) >= gathering.maxGuests
+  )
 }
 
 export function stateColor(state: GatheringState): string {
@@ -58,6 +60,15 @@ export function responseColor(response: GuestResponse): string {
     { invited: 'warning', accepted: 'success', declined: 'error' }[response] ??
     'info'
   )
+}
+
+// The guest's own response, addressed to them
+export function responseLabel(response: GuestResponse): string {
+  return {
+    invited: 'Awaiting your answer',
+    accepted: 'You accepted',
+    declined: 'You declined',
+  }[response]
 }
 
 export function responseIcon(response: GuestResponse): string {

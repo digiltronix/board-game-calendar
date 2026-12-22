@@ -25,8 +25,8 @@ step.
 
 `acceptEmailInvite` requires the signed-in account's verified email to match
 the invited address exactly. Someone invited at one address who signs in with
-a different Google/Facebook account gets "No email invite found for your
-address" with no recovery path. Possible fixes: let the host re-send to a
+a different Google/Facebook account is offered "Switch account", which doesn't
+help if they have no account at that address. Possible fixes: let the host re-send to a
 different address from the gathering page, or a signed one-time token in the
 invite link that doesn't depend on the email matching. Parked for now.
 
