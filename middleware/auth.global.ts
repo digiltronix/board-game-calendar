@@ -1,12 +1,13 @@
 import routes from '~/helpers/routes'
 import names from '~/helpers/names'
+import { redirectTarget } from '~/helpers/redirect'
 
 export default defineNuxtRouteMiddleware((to) => {
   const userStore = useUserStore()
 
   if (userStore.user) {
     if (to.name === names.signIn) {
-      return navigateTo(routes.gameCollection)
+      return navigateTo(redirectTarget(to.query.redirect))
     }
   } else if (
     to.name &&

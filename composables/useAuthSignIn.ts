@@ -9,7 +9,7 @@ import { ref as dbRef, update } from 'firebase/database'
 import { parsePhoneNumber } from 'awesome-phonenumber'
 import helpers from '~/helpers/helpers'
 import { authErrorMessage } from '~/helpers/authErrors'
-import routes from '~/helpers/routes'
+import { redirectTarget } from '~/helpers/redirect'
 
 export function useAuthSignIn() {
   const userStore = useUserStore()
@@ -27,16 +27,6 @@ export function useAuthSignIn() {
     helpers.handleError(err)
     errorMessage.value = authErrorMessage(err)
     return false
-  }
-
-  // Honor ?redirect=… set by the auth middleware (e.g. an email RSVP
-  // deep-link), but only for internal paths to avoid an open-redirect.
-  function redirectTarget(): string {
-    const redirect = route.query.redirect
-    if (typeof redirect === 'string' && /^\/(?!\/)/.test(redirect)) {
-      return redirect
-    }
-    return routes.gameCollection
   }
 
   // queryableEmail is validated against the *verified* auth token email by
@@ -78,7 +68,7 @@ export function useAuthSignIn() {
       userStore.setUser(user)
       logEvent('login', { method: provider.providerId })
       await writeProfile(user, user.displayName)
-      await router.push(redirectTarget())
+      await router.push(redirectTarget(route.query.redirect))
       return true
     } catch (err) {
       return fail(err)
