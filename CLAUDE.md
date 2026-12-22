@@ -44,7 +44,7 @@ Nuxt 4.4 + Vue 3.5 + Vuetify 4.1 (MD3, dark theme) + Pinia 3 + Firebase RTDB (no
 | `index.vue`          | `/`               | none                                                                                                                                                              |
 | `privacy.vue`        | `/privacy`        | none — static privacy policy (public, no auth)                                                                                                                    |
 | `terms.vue`          | `/terms`          | none — static terms of service (public, no auth)                                                                                                                  |
-| `data-deletion.vue`  | `/data-deletion`  | none — data-deletion info + status page (public, no auth); echoes a `?code` hex confirmation                                                                      |
+| `data-deletion.vue`  | `/data-deletion`  | `dataDeletionRequests/{code}` — data-deletion info (public, no auth) + the result of a `?code` request                                                                      |
 
 `/privacy`, `/terms` and `/data-deletion` are public: they're whitelisted alongside `index`/`signin` in `middleware/auth.global.ts`, and linked from the footer (`/privacy`, `/terms`) / the privacy policy (`/data-deletion`).
 
@@ -56,7 +56,7 @@ Analytics is **opt-in** — `plugins/01-firebase.client.ts` does not load `fireb
 
 ### Data deletion (Facebook + manual)
 
-`facebookDataDeletion` Cloud Function (HTTP) verifies the Facebook `signed_request` HMAC, then calls `deleteUserData(uid)` — a multi-path RTDB update removing all user subtrees (friend links, guest entries, requests, blocks, hosted gatherings) — then deletes the auth account. Returns `{ url, confirmation_code }` pointing at `/data-deletion?code=…`. `deleteUserData` is also the right place for a future in-app "delete my account" button. One-time setup: `firebase functions:secrets:set FACEBOOK_APP_SECRET`, then set the function URL in the Facebook app dashboard.
+`facebookDataDeletion` Cloud Function (HTTP) verifies the Facebook `signed_request` HMAC, then calls `deleteUserData(uid)` — a multi-path RTDB update removing all user subtrees (friend links, guest entries, requests, blocks, hosted gatherings) — then deletes the auth account. Returns `{ url, confirmation_code }` pointing at `/data-deletion?code=…`, which shows the outcome recorded in `dataDeletionRequests/{code}` (`completedAt` or `failedAt`; readable only with the code). `deleteUserData` is also the right place for a future in-app "delete my account" button. One-time setup: `firebase functions:secrets:set FACEBOOK_APP_SECRET`, then set the function URL in the Facebook app dashboard.
 
 ### Key files
 
@@ -201,7 +201,7 @@ type Gathering = {
 
 ## Firebase Security Rules
 
-`database.rules.json` covers `profiles/`, `users/`, `friendRequests/`, `blocked/`, `gatherings/`, `userGatherings/`, `emailInviteIndex/`, and `emailInviteRateLimit/` (deployed automatically by `cd.yml` on push to `main`; manual deploy: `firebase deploy --only database`). All nodes reject unknown keys via `"$other": { ".validate": false }` and bound types/lengths with field-level `.validate` rules.
+`database.rules.json` covers `profiles/`, `users/`, `friendRequests/`, `blocked/`, `gatherings/`, `userGatherings/`, `dataDeletionRequests/`, `emailInviteIndex/`, and `emailInviteRateLimit/` (deployed automatically by `cd.yml` on push to `main`; manual deploy: `firebase deploy --only database`). All nodes reject unknown keys via `"$other": { ".validate": false }` and bound types/lengths with field-level `.validate` rules.
 
 - `profiles/{uid}` — the public/private profile split: only this node is readable by any authenticated user (required for friend search queries on `queryableName`/`queryableEmail`/`queryablePhone`, all indexed via `.indexOn`); owner-only write. A _new_ `queryableEmail` must match `auth.token.email` **with `email_verified === true`** (so an unverified signup can't squat someone else's address; sign-in writes it once verified, and profile saves preserve the stored value); `name` and `queryableName` must agree (`queryableName === lowercase(name)`, enforced symmetrically so neither can drift); `queryablePhone` must be digits-only.
 - `users/{uid}` — owner-only read **and** write for phone, address, maxPeople, `savedLocations` (past gathering addresses), `gameOpinions` (ratings + `privateNote`), `fcmTokens` (push registration tokens, see PWA & push notifications below), and the friends list — with one carve-out: `users/{uid}/collection` is additionally readable by *mutual* friends (both sides present in each other's friends lists), which backs the friend-collection view.
@@ -210,6 +210,7 @@ type Gathering = {
 - `users/{uid}/friends/{friendId}` — the owner can write their own list; additionally `friendId` may add themselves only while a pending request from `uid` exists at `friendRequests/{friendId}/{uid}` (the accept flow's mutual multi-path update), and may always delete themselves (mutual unfriend).
 - `gatherings/{id}` — readable only by the host and invited guests (no list read at `gatherings/`; the calendar walks the user's `userGatherings` index instead); only the host can create/modify/delete a gathering; `host` must be the creator and is immutable, `initiator` is pinned to `auth.uid` at creation and immutable; an invited guest can write only their own `guests/{uid}` response (`'invited' | 'accepted' | 'declined'`); the host can only seed `'invited'` — and only for users whose own friends list contains the host (mutual friendship, which the host cannot forge) — or preserve an existing response, never answer on a guest's behalf.
 - `userGatherings/{uid}/{gatheringId}: true` — owner-only read. The host of the referenced gathering may write entries for themselves and actual participants (validated against the existing gathering, hence written _after_ the gathering itself — creation is the one non-atomic two-step flow; deletion is atomic because rules see the pre-delete state). Any user may delete their own entry (dangling-pointer cleanup; the calendar does this when an entry turns unreadable).
+- `dataDeletionRequests/{code}` — the outcome of a Facebook deletion request, readable by anyone who has its random code (the status page is opened signed out); never listable, and written only by Cloud Functions.
 - `emailInviteIndex/` — declared with `".read": false, ".write": false` and nothing else, so it's sealed to every client at every depth (this is on top of, not instead of, the root's own default deny — belt and suspenders, and self-documenting that the omission is deliberate rather than forgotten). Reads and writes happen exclusively through the Admin SDK inside `onGatheringEmailInvite`, `onGatheringEmailInviteRemoved`, `acceptEmailInvite`, and `listMyEmailInvites`. **This must never gain a `.read` or `.write` rule** — the index exists specifically so no client can enumerate "who's invited where" by email; see the security-rules test asserting this in `test/rules/database.rules.spec.ts`.
 - `emailInviteRateLimit/` — same sealing as `emailInviteIndex`, same reason it must stay that way: a client able to read or write its own counter could inflate or reset it, defeating the throttle. Touched only by `tryConsumeEmailInviteQuota` inside `onGatheringEmailInvite`.
 
@@ -258,7 +259,7 @@ The app is installable on Android/Chrome and can send web push notifications via
 
 ## Test Setup
 
-Unit tests live in `test/*.spec.ts`; page tests in `test/pages/`; security-rules tests in `test/rules/` run via `yarn test:rules` against the RTDB emulator (`vitest.rules.config.ts`). `yarn test` runs the first two as separate Vitest projects (`vitest.config.ts`).
+Unit tests live in `test/*.spec.ts`, and those that run a Cloud Function in `functions/test/`; page tests in `test/pages/`; security-rules tests in `test/rules/` run via `yarn test:rules` against the RTDB emulator (`vitest.rules.config.ts`). `yarn test` runs the first two as separate Vitest projects (`vitest.config.ts`).
 
 **Page tests** open the whole app (router, middleware, plugins, Vuetify) with `openApp(route, { data, callables, signedIn })` from `test/pages/app.ts`, act through the UI, and assert with `eventually(…)` on what the user sees and what was saved (`savedAt(path)`). They run in `@nuxt/test-utils`' `nuxt` environment on the same in-memory Firebase as `yarn screenshot` (`helpers/screenshot/`), so there is one fake to maintain: extend it there instead of mocking `firebase/*` per test. It does not apply security rules; `test/rules/` covers those.
 

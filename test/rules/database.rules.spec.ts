@@ -825,6 +825,19 @@ describe('emailInviteIndex rules', () => {
   })
 })
 
+// The status page for a Facebook deletion request is opened signed out, so the
+// random code is the only key: one result is readable by code, never the list.
+describe('dataDeletionRequests rules', () => {
+  it('shows one result to whoever has its code, and lets nobody list or write', async () => {
+    await seed('dataDeletionRequests/abc123', { failedAt: 1 })
+    await assertSucceeds(get(ref(db(), 'dataDeletionRequests/abc123')))
+    await assertFails(get(ref(db('alice'), 'dataDeletionRequests')))
+    await assertFails(
+      set(ref(db('alice'), 'dataDeletionRequests/abc123'), { completedAt: 1 })
+    )
+  })
+})
+
 // emailInviteRateLimit/{uid} throttles how many email invites one account can
 // send per rolling window (see tryConsumeEmailInviteQuota in functions). Like
 // emailInviteIndex, it carries no rule of its own on purpose — a client that
