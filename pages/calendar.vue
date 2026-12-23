@@ -201,7 +201,7 @@
                 <v-icon size="16" class="mr-1">$accountGroup</v-icon>
                 <v-chip
                   v-for="guest in guestEntries(gathering)"
-                  :key="guest.uid"
+                  :key="guest.id"
                   size="x-small"
                   :color="responseColor(guest.response)"
                   variant="tonal"
@@ -210,7 +210,7 @@
                   <v-icon start size="12">{{
                     responseIcon(guest.response)
                   }}</v-icon
-                  >{{ names[guest.uid] ?? '…' }}
+                  >{{ guest.name }}
                 </v-chip>
               </div>
               <div v-else class="event-line mb-3">

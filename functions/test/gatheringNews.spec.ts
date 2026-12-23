@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { onGatheringMoved, onGatheringStateChange } from '../src/index'
 
@@ -102,15 +103,42 @@ describe('moving a gathering', () => {
 })
 
 describe('canceling a gathering', () => {
-  it('reaches the other guests when one account no longer exists', async () => {
-    await onGatheringStateChange.run({
+  const setState = (from: string, to: string) =>
+    onGatheringStateChange.run({
       params: { gatheringId: 'g1' },
-      data: {
-        before: { val: () => 'confirmed' },
-        after: { val: () => 'canceled' },
-      },
+      data: { before: { val: () => from }, after: { val: () => to } },
     } as never)
 
+  // What onGatheringEmailInvite records when it sends an invite
+  const recordInviteTo = (email: string) => {
+    const key = createHash('sha256').update(email).digest('hex')
+    Object.assign(window.__SCREENSHOT_FIXTURE!, {
+      emailInviteIndex: { [key]: { g1: true } },
+    })
+  }
+
+  it('reaches the other guests when one account no longer exists', async () => {
+    await setState('confirmed', 'canceled')
+
     expect(recipients()).toEqual(['ann@example.com', 'ben@example.com'])
+  })
+
+  it('tells people who have not answered an email invite, once', async () => {
+    recordInviteTo('dee@example.com')
+
+    await setState('confirmed', 'canceled')
+    await setState('confirmed', 'canceled')
+
+    expect(recipients().filter((to) => to === 'dee@example.com')).toHaveLength(
+      1
+    )
+  })
+
+  it('does not confirm to people who have not answered', async () => {
+    recordInviteTo('dee@example.com')
+
+    await setState('pending', 'confirmed')
+
+    expect(recipients()).toEqual(['ann@example.com'])
   })
 })
