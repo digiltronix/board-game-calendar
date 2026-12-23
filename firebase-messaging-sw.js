@@ -42,17 +42,15 @@ if (firebaseConfig.apiKey && firebaseConfig.appId) {
   const messaging = firebase.messaging()
 
   // Fires only while the app isn't in the foreground (onMessage in
-  // useNotifications.ts handles the foreground case with an in-app toast).
-  messaging.onBackgroundMessage((payload) => {
-    const title = payload.notification?.title ?? 'Board Game Calendar'
-    const link = payload.fcmOptions?.link ?? payload.data?.link ?? '/'
-    self.registration.showNotification(title, {
-      body: payload.notification?.body,
+  // useNotifications.ts handles the foreground case).
+  messaging.onBackgroundMessage(({ data }) =>
+    self.registration.showNotification(data.title, {
+      body: data.body,
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
-      data: { link },
+      data: { link: data.link },
     })
-  })
+  )
 }
 
 self.addEventListener('notificationclick', (event) => {

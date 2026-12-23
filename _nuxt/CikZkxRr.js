@@ -1,1 +1,0 @@
-import{l as o}from"./BBywFapB.js";const c={handleError(e){const t=typeof e=="string"?e:"Unknown error",r=e instanceof Error?e:new Error(t),n=o().$log;return n&&n("error",r.message,{stack:r.stack??""}),r},decodeHtml(e){const t=document.createElement("textarea");return t.innerHTML=e,t.value}};export{c as h};
