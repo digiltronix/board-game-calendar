@@ -117,7 +117,7 @@
               </v-btn>
 
               <v-btn
-                v-if="notificationsSupported && permission === 'default'"
+                v-if="canEnableNotifications"
                 color="primary"
                 variant="text"
                 :loading="enabling"
@@ -139,7 +139,7 @@
                 </v-btn>
               </div>
               <div
-                v-else-if="notificationsSupported && permission === 'denied'"
+                v-else-if="permission === 'denied'"
                 class="app-status app-status--muted"
               >
                 <v-icon size="20">$bellOutline</v-icon>
@@ -181,6 +181,7 @@ const { canInstall, promptInstall } = useInstallPrompt()
 const {
   permission,
   enabled: notificationsEnabled,
+  canEnable: canEnableNotifications,
   enabling,
   supported: notificationsSupported,
   enable: enableNotificationsRequest,
@@ -346,13 +347,8 @@ async function enableNotifications() {
 
 async function disableNotifications() {
   try {
-    const ok = await disableNotificationsRequest()
-    snackbar.value?.showSnackbarWithMessage(
-      ok
-        ? 'Notifications turned off'
-        : "Couldn't turn off notifications — try again",
-      !ok
-    )
+    await disableNotificationsRequest()
+    snackbar.value?.showSnackbarWithMessage('Notifications turned off', false)
   } catch (err) {
     showError(err)
   }
