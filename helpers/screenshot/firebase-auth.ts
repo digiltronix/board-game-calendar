@@ -58,29 +58,7 @@ export async function signInWithPopup(): Promise<{ user: MockUser }> {
   return { user: FAKE_USER }
 }
 
-export async function signInWithEmailAndPassword(): Promise<never> {
-  throw new Error(
-    'signInWithEmailAndPassword is unavailable in screenshot mode'
-  )
-}
-
-export async function createUserWithEmailAndPassword(): Promise<never> {
-  throw new Error(
-    'createUserWithEmailAndPassword is unavailable in screenshot mode'
-  )
-}
-
-export async function fetchSignInMethodsForEmail(): Promise<string[]> {
-  return []
-}
-
-export async function sendEmailVerification(): Promise<void> {}
-
-export async function sendPasswordResetEmail(): Promise<void> {}
-
 export async function signOut(): Promise<void> {}
-
-export async function updateProfile(): Promise<void> {}
 
 export class GoogleAuthProvider {
   static PROVIDER_ID = 'google.com'
@@ -96,8 +74,4 @@ export class GoogleAuthProvider {
 export class FacebookAuthProvider {
   static PROVIDER_ID = 'facebook.com'
   providerId = 'facebook.com'
-}
-
-export class OAuthProvider {
-  constructor(public providerId: string) {}
 }

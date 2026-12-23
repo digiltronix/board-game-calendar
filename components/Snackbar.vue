@@ -29,11 +29,5 @@ function showSnackbarWithMessage(text: string, error: boolean) {
   showSnackbar.value = true
 }
 
-function hideSnackbar() {
-  snackbarText.value = ''
-  isError.value = false
-  showSnackbar.value = false
-}
-
-defineExpose({ showSnackbarWithMessage, hideSnackbar })
+defineExpose({ showSnackbarWithMessage })
 </script>

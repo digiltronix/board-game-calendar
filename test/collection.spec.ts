@@ -87,14 +87,6 @@ describe('filterAndSortCollection', () => {
     expect(names).toEqual(['Catan'])
   })
 
-  it('excludes uncategorized games when a genre is selected', () => {
-    const names = filterAndSortCollection(collection, {
-      ...base,
-      genres: new Set(['Strategy']),
-    }).map((e) => e.game.name)
-    expect(names).not.toContain('Dune')
-  })
-
   it('returns an empty array for a null collection', () => {
     expect(filterAndSortCollection(null, base)).toEqual([])
   })

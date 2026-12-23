@@ -100,10 +100,6 @@ export function ref(_db: unknown, path = ''): MockRef {
   return new MockRef(path)
 }
 
-export function child(parentRef: MockRef, path: string): MockRef {
-  return new MockRef(`${parentRef._path}/${path}`)
-}
-
 export function onValue(
   dbRef: MockRef,
   callback: (snapshot: MockDataSnapshot) => void,
@@ -162,16 +158,4 @@ export function endAt(_value: unknown, _key?: string) {
 }
 export function limitToFirst(_limit: number) {
   return { type: 'limitToFirst', limit: _limit }
-}
-export function limitToLast(_limit: number) {
-  return { type: 'limitToLast', limit: _limit }
-}
-export function orderByKey() {
-  return { type: 'orderByKey' }
-}
-export function orderByValue() {
-  return { type: 'orderByValue' }
-}
-export function equalTo(_value: unknown, _key?: string) {
-  return { type: 'equalTo', value: _value }
 }

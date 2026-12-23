@@ -90,7 +90,7 @@ Pages own routing/layout, composables own data/logic (`composables/`, auto-impor
 - `useMyGatherings.ts` — live list of the user's gatherings via their `userGatherings` index; `loading` clears only once every listed gathering has answered, so a missing one really is missing
 - `useGatheringDisplay.ts` — guest/host display-name resolution for the calendar
 - `useServiceWorker.ts` — registers `public/firebase-messaging-sw.js` (module-scoped, shared registration); see PWA & push notifications below
-- `useInstallPrompt.ts` — captures `beforeinstallprompt` (Android/Chrome only), exposes `canInstall`/`installed`/`promptInstall()`
+- `useInstallPrompt.ts` — captures `beforeinstallprompt` (Android/Chrome only), exposes `canInstall`/`showBanner`/`promptInstall()`
 - `useNotifications.ts` — notification permission + FCM token lifecycle: `permission`, `enabled` (permission granted **and** a token is on file — these can diverge, see the file), `enable()`, `disable()`
 
 ### Layout
@@ -218,7 +218,7 @@ Accepted limitations (conscious product trade-offs, not open findings):
 
 - **Search exposes what it searches**: name, verified lowercase email, and phone digits in `profiles/` are necessarily readable (and bulk-enumerable via range queries) by any signed-in user — client-side search on a static site cannot hide the indexed values. Mitigating this requires moving search behind a Cloud Function or dropping email/phone search.
 - **Phone impersonation**: `queryablePhone` is format-validated but ownership can't be verified without phone auth.
-- **`maxGuests` is not rule-enforced** against the number of guest entries (RTDB rules can't count children); the client enforces it informally.
+- **`maxGuests` is not rule-enforced** against the number of guest entries (RTDB rules can't count children); nothing in the app enforces it either.
 - **Gathering creation is two writes** (gathering, then index): if the second fails, the gathering is invisible until the host re-saves it. RTDB multi-path rules validate against pre-write `root`, so the index can't reference a gathering created in the same batch.
 - **`emailInviteIndex` widens delivery, not data**: a host entering any address already causes an invite email to be sent to it; the index additionally surfaces that same gathering (via `listMyEmailInvites`) in-app for whichever account's *verified* email matches, without that person clicking anything. No new information is exposed beyond what the email itself already contains — it's a second delivery path for an invite that was always going to reach that address, not a new way to see someone else's data.
 - **`emailInviteIndex` isn't reference-counted**: it's keyed `(emailHash, gatheringId)`, a single boolean, even though `gatherings/{id}/emailInvites` could in principle hold more than one entry for the same address (e.g. two browser tabs concurrently editing and saving the same gathering — the client-side add/remove diffing in `gatherings/new.vue` already no-ops a same-session remove-then-re-add, so this needs genuine concurrent saves). Removing any one of the duplicate `emailInvites` entries deletes the shared index entry outright, which can make a still-valid invite briefly undiscoverable via `listMyEmailInvites` — though the original deep-link email for the surviving entry still works, since `acceptEmailInvite` searches `emailInvites` directly rather than going through the index. Narrow enough (and low-stakes enough — discovery, not data loss) not to warrant turning the index value into a ref-counted map.
@@ -262,8 +262,6 @@ The app is installable on Android/Chrome and can send web push notifications via
 Unit tests live in `test/*.spec.ts`, and those that run a Cloud Function in `functions/test/`; page tests in `test/pages/`; security-rules tests in `test/rules/` run via `yarn test:rules` against the RTDB emulator (`vitest.rules.config.ts`). `yarn test` runs the first two as separate Vitest projects (`vitest.config.ts`).
 
 **Page tests** open the whole app (router, middleware, plugins, Vuetify) with `openApp(route, { data, callables, signedIn, latency })` from `test/pages/app.ts`, act through the UI, and assert with `eventually(…)` on what the user sees and what was saved (`savedAt(path)`). They run in `@nuxt/test-utils`' `nuxt` environment on the same in-memory Firebase as `yarn screenshot` (`helpers/screenshot/`), so there is one fake to maintain: extend it there instead of mocking `firebase/*` per test. It does not apply security rules; `test/rules/` covers those.
-
-**Unit tests** use `environment: 'jsdom'`. Vuetify must be inlined via `server.deps.inline: ['vuetify']` to avoid CSS import errors. Import `createVuetify` and pass it as a global plugin to `mount`.
 
 ## Design Conventions
 

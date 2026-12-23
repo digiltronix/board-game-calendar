@@ -63,5 +63,5 @@ export function useInstallPrompt() {
     }
   }
 
-  return { canInstall, installed, showBanner, promptInstall, dismissBanner }
+  return { canInstall, showBanner, promptInstall, dismissBanner }
 }

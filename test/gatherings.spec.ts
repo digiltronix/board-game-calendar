@@ -2,13 +2,10 @@ import { describe, it, expect } from 'vitest'
 import {
   splitGatherings,
   isPast,
-  acceptedCount,
-  isFull,
-  stateColor,
   buildGameItems,
   type GatheringWithId,
 } from '~/helpers/gatherings'
-import type { Gathering, Game } from '~/helpers/types'
+import type { Game } from '~/helpers/types'
 
 const NOW = new Date('2026-07-03T12:00:00.000Z')
 const FUTURE = '2026-07-10T19:00:00.000Z'
@@ -87,35 +84,6 @@ describe('splitGatherings', () => {
   it('excludes past gatherings the user was never part of', () => {
     const all = [gathering({ id: 'other', datetime: PAST })]
     expect(splitGatherings(all, 'me', NOW).past).toEqual([])
-  })
-})
-
-describe('capacity helpers', () => {
-  const guests: Gathering['guests'] = {
-    a: 'accepted',
-    b: 'accepted',
-    c: 'declined',
-    d: 'invited',
-  }
-
-  it('counts only accepted guests', () => {
-    expect(acceptedCount(gathering({ guests }))).toBe(2)
-    expect(acceptedCount(gathering({}))).toBe(0)
-  })
-
-  it('reports fullness against maxGuests', () => {
-    expect(isFull(gathering({ guests, maxGuests: 2 }))).toBe(true)
-    expect(isFull(gathering({ guests, maxGuests: 3 }))).toBe(false)
-    // maxGuests 0 means "no limit set"
-    expect(isFull(gathering({ guests, maxGuests: 0 }))).toBe(false)
-  })
-})
-
-describe('stateColor', () => {
-  it('maps states to theme colors', () => {
-    expect(stateColor('pending')).toBe('warning')
-    expect(stateColor('confirmed')).toBe('success')
-    expect(stateColor('canceled')).toBe('error')
   })
 })
 

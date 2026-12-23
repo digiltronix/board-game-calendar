@@ -4,10 +4,6 @@ export type FormInstance = {
   resetValidation(): void
 }
 
-// friendRequests/{toUid}/{fromUid}; only ever 'pending' — accepting or
-// declining removes the entry
-export type FriendRequestStatus = 'pending'
-
 // profiles/{uid} — the public, search-visible profile node; private fields
 // (phone, address, collection, friends) live under owner-only users/{uid}
 export type Person = {
@@ -87,38 +83,6 @@ export type DisplayableItemType = {
   yearpublished: string
   categories: string[]
   incollection: boolean
-}
-
-export type BoardGameGeekThingItemType = {
-  items: {
-    item?: {
-      $: {
-        type: string
-        id: string
-      }
-      description: string
-      image: string
-      maxplayers: { $: { value: string } }
-      maxplaytime: { $: { value: string } }
-      minage: { $: { value: string } }
-      minplayers: { $: { value: string } }
-      minplaytime: { $: { value: string } }
-      yearpublished: { $: { value: string } }
-      name:
-        | { $: { type: string; value: string } }[]
-        | { $: { type: string; value: string } }
-    }
-  }
-}
-
-export type BoardGameGeekSearchItemType = {
-  $: { id: string; type: string }
-  name: { $: { type: string; value: string } }
-  yearpublished?: { $: { value: string } }
-}
-
-export type BoardGameGeekItemsType = {
-  items: { item?: BoardGameGeekSearchItemType[] }
 }
 
 export type BoardGameSearchResult = {
