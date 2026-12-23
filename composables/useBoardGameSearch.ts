@@ -1,4 +1,4 @@
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import type { Ref } from 'vue'
 import { httpsCallable } from 'firebase/functions'
 import { useNuxtApp } from 'nuxt/app'
@@ -8,13 +8,6 @@ import type {
   DisplayableItemType,
 } from '~/helpers/types'
 import constants from '~/helpers/constants'
-
-interface BggSearchResult {
-  id: string
-  type: string
-  name: string
-  yearpublished: string | null
-}
 
 interface BggThingResult {
   id: string
@@ -31,29 +24,14 @@ interface BggThingResult {
   categories: string[] | null
 }
 
-// Score a result by how closely its name matches the search query.
-// Lower score = better match. Tiebreak by year descending (more recent = better known).
-function relevanceScore(name: string, query: string): number {
-  const n = name.toLowerCase()
-  const q = query.toLowerCase()
-  if (n === q) return 0 // exact match
-  if (n.startsWith(q + ' ') || n.startsWith(q + ':')) return 1 // query is the full first word
-  if (n.startsWith(q)) return 2 // prefix match
-  if (n.includes(q)) return 3 // substring match
-  return 4 // BGG matched it some other way (alternate name, etc.)
-}
-
 export function useBoardGameSearch(
   idsInCollection: Ref<string[]>,
   onError: (error: Error) => void
 ) {
   const { $functions } = useNuxtApp()
-  const searchResults = ref<BoardGameSearchResult[]>([])
-  const selectedItem = ref<BoardGameSearchResult | null>(null)
-  const searchInput = ref('')
-  const isLoading = ref(false)
+  const { searchInput, searchResults, selectedItem, isLoading, resetSearch } =
+    useBggSearch(onError)
   const queriedEntries = ref<DisplayableItemType[]>([])
-  let searchTimerId: number | undefined
 
   const entriesToShow = computed(() =>
     queriedEntries.value.map((entry) => ({
@@ -63,9 +41,7 @@ export function useBoardGameSearch(
   )
 
   function resetData() {
-    selectedItem.value = null
-    searchResults.value = []
-    searchInput.value = ''
+    resetSearch()
     queriedEntries.value = []
   }
 
@@ -76,8 +52,12 @@ export function useBoardGameSearch(
   }
 
   async function displayEntries() {
+    const entries = _getEntriesToShow()
+    if (!entries.length) {
+      queriedEntries.value = []
+      return
+    }
     try {
-      const entries = _getEntriesToShow()
       const bggThingFn = httpsCallable<
         { ids: string[] },
         { items: BggThingResult[] }
@@ -109,55 +89,6 @@ export function useBoardGameSearch(
       onError(helpers.handleError(err))
     }
   }
-
-  async function fetchResults(input: string) {
-    if (isLoading.value || !input || input.length < constants.MinSearchLength)
-      return
-    isLoading.value = true
-    try {
-      const bggSearchFn = httpsCallable<
-        { query: string; type: string },
-        { items: BggSearchResult[] }
-      >($functions, 'bggSearch')
-
-      const result = await bggSearchFn({
-        query: input,
-        type: constants.BggBoardGameType,
-      })
-
-      const query = input
-      searchResults.value = (result.data.items ?? [])
-        .map((item) => ({
-          id: item.id,
-          displayname:
-            item.name + (item.yearpublished ? ` (${item.yearpublished})` : ''),
-          name: item.name,
-          yearpublished: item.yearpublished ?? '0',
-        }))
-        .sort((a, b) => {
-          const scoreDiff =
-            relevanceScore(a.name, query) - relevanceScore(b.name, query)
-          if (scoreDiff !== 0) return scoreDiff
-          // Within the same relevance tier: shorter name first (less noise),
-          // then more recent year as tiebreaker
-          const lenDiff = a.name.length - b.name.length
-          if (lenDiff !== 0) return lenDiff
-          return +b.yearpublished - +a.yearpublished
-        })
-    } catch (err) {
-      onError(helpers.handleError(err))
-    } finally {
-      isLoading.value = false
-    }
-  }
-
-  watch(searchInput, (input) => {
-    if (selectedItem.value) return
-    clearTimeout(searchTimerId)
-    searchTimerId = window.setTimeout(() => {
-      fetchResults(input)
-    }, constants.DebounceThrottleInMs)
-  })
 
   return {
     searchResults,

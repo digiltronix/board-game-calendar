@@ -34,7 +34,7 @@ export async function openApp(
 }
 
 // Retries until the page has caught up; generous because CI machines are slow
-export function eventually(assertion: () => unknown) {
+export function eventually<T>(assertion: () => T | Promise<T>) {
   return vi.waitFor(assertion, { timeout: 10_000 })
 }
 

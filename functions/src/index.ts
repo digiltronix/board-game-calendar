@@ -101,6 +101,10 @@ function linkValues(itemObj: Record<string, unknown>, type: string): string[] {
     .filter((v): v is string => typeof v === 'string' && v.length > 0)
 }
 
+// Below this, a word is part of thousands of names, so BGG only gets asked for
+// games called exactly that (Go, Uno, Ra)
+const MIN_PARTIAL_NAME_LENGTH = 4
+
 export const bggSearch = onCall(
   { enforceAppCheck: true, secrets: [BGG_API_KEY] },
   async (request) => {
@@ -110,7 +114,8 @@ export const bggSearch = onCall(
     if (!ALLOWED_BGG_TYPES.has(type))
       throw new HttpsError('invalid-argument', 'Invalid type')
 
-    const params = new URLSearchParams({ query, type }).toString()
+    const params = new URLSearchParams({ query, type })
+    if (query.length < MIN_PARTIAL_NAME_LENGTH) params.set('exact', '1')
     const url = `${BGG_BASE_URL}/search?${params}`
     console.log(`Proxying search to BGG: ${url}`)
 

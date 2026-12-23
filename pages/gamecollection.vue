@@ -397,7 +397,7 @@
               item-value="id"
               label="Board game search"
               placeholder="Start typing to search"
-              :hint="`Type at least ${constants.MinSearchLength} characters`"
+              :hint="`Type at least ${constants.MinGameSearchLength} characters`"
               prepend-icon="$databaseSearch"
               return-object
               class="mb-4"
@@ -488,7 +488,6 @@ import type {
   DisplayableItemType,
   Game,
   GameOpinion,
-  BoardGameSearchResult,
 } from '~/helpers/types'
 import constants from '~/helpers/constants'
 import {
@@ -582,22 +581,15 @@ const alsoRatedGames = computed(() => {
 })
 
 // --- Opinion search state ---
-const opinionSearchItems = ref<BoardGameSearchResult[]>([])
-const opinionSearchLoading = ref(false)
-const opinionSelectedItem = ref<BoardGameSearchResult | null>(null)
-const opinionSearchInput = ref('')
+const {
+  searchInput: opinionSearchInput,
+  searchResults: opinionSearchItems,
+  selectedItem: opinionSelectedItem,
+  isLoading: opinionSearchLoading,
+  resetSearch: resetOpinionSearch,
+} = useBggSearch(onGameSearchError)
 const pendingRating = ref(0)
 const pendingNote = ref('')
-let opinionSearchTimer: number | undefined
-
-watch(opinionSearchInput, (input) => {
-  if (opinionSelectedItem.value) return
-  clearTimeout(opinionSearchTimer)
-  opinionSearchTimer = window.setTimeout(
-    () => fetchOpinionSearch(input),
-    constants.DebounceThrottleInMs
-  )
-})
 
 watch(opinionSelectedItem, (item) => {
   if (!item) return
@@ -605,38 +597,6 @@ watch(opinionSelectedItem, (item) => {
   pendingRating.value = existing?.rating ?? 0
   pendingNote.value = existing?.privateNote ?? ''
 })
-
-async function fetchOpinionSearch(input: string) {
-  if (!input || input.length < constants.MinSearchLength) {
-    opinionSearchItems.value = []
-    return
-  }
-  opinionSearchLoading.value = true
-  try {
-    const bggSearchFn = httpsCallable<
-      { query: string; type: string },
-      { items: { id: string; name: string; yearpublished: string | null }[] }
-    >($functions, 'bggSearch')
-    const result = await bggSearchFn({
-      query: input,
-      type: constants.BggBoardGameType,
-    })
-    opinionSearchItems.value = (result.data.items ?? []).map((item) => ({
-      id: item.id,
-      name: item.name,
-      displayname:
-        item.name + (item.yearpublished ? ` (${item.yearpublished})` : ''),
-      yearpublished: item.yearpublished ?? '0',
-    }))
-  } catch (err) {
-    snackbar.value?.showSnackbarWithMessage(
-      helpers.handleError(err).message,
-      true
-    )
-  } finally {
-    opinionSearchLoading.value = false
-  }
-}
 
 onMounted(async () => {
   if (isFriendView.value) {
@@ -685,9 +645,7 @@ function toggleExpanded(id: string) {
 }
 
 function openRateArea() {
-  opinionSelectedItem.value = null
-  opinionSearchInput.value = ''
-  opinionSearchItems.value = []
+  resetOpinionSearch()
   pendingRating.value = 0
   pendingNote.value = ''
   activeArea.value = 'addOpinion'
