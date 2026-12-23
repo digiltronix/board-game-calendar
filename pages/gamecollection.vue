@@ -670,10 +670,6 @@ onMounted(async () => {
       opinions.value = snapshot.val() ?? {}
     })
   }
-
-  setTimeout(() => {
-    loading.value = false
-  }, constants.LoadingTimeoutInMs)
 })
 
 onUnmounted(() => {

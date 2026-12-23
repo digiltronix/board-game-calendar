@@ -1,6 +1,6 @@
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ref, update } from 'firebase/database'
-import { ME, buttonNamed, eventually, openApp, savedAt } from './app'
+import { ME, buttonNamed, eventually, openApp, savedAt, watchPage } from './app'
 
 const LINK = '/calendar?id=g1&respond=accepted'
 const EMPTY = 'No gatherings yet'
@@ -38,17 +38,6 @@ const acceptEmailInvite = vi.fn(
     })
   }
 )
-
-// Everything the page has shown since the call
-function watchPage() {
-  const seen: string[] = []
-  const observer = new MutationObserver(() =>
-    seen.push(document.body.textContent ?? '')
-  )
-  observer.observe(document.body, { childList: true, subtree: true })
-  onTestFinished(() => observer.disconnect())
-  return () => seen.join('\n')
-}
 
 describe('answering from an invite email', () => {
   it.each(['invited', 'accepted'])(

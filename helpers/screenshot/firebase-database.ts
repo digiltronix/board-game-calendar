@@ -9,10 +9,11 @@ type Tree = Record<string, unknown>
 declare global {
   interface Window {
     __SCREENSHOT_FIXTURE?: Tree
+    __SCREENSHOT_LATENCY_MS?: number
   }
 }
 
-const LATENCY_MS = 50
+const latency = () => window.__SCREENSHOT_LATENCY_MS ?? 50
 
 function tree(): Tree {
   return (window.__SCREENSHOT_FIXTURE ??= {})
@@ -112,13 +113,14 @@ export function onValue(
   listeners.add(listener)
   setTimeout(() => {
     if (listeners.has(listener)) send(listener)
-  }, LATENCY_MS)
+  }, latency())
   return () => {
     listeners.delete(listener)
   }
 }
 
 export async function get(dbRef: MockRef): Promise<MockDataSnapshot> {
+  await new Promise((resolve) => setTimeout(resolve, latency()))
   return new MockDataSnapshot(read(dbRef._path), dbRef.key)
 }
 

@@ -1,5 +1,5 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import { vi } from 'vitest'
+import { onTestFinished, vi } from 'vitest'
 import { RouterLink } from 'vue-router'
 import { getAuth } from 'firebase/auth'
 import App from '~/app.vue'
@@ -11,22 +11,26 @@ type World = {
   data?: Record<string, unknown> // database contents
   callables?: Window['__SCREENSHOT_CALLABLES'] // Cloud Functions by name
   signedIn?: boolean
+  latency?: number // ms before a database read answers
 }
 
 // Opens the whole app at `route`
 export async function openApp(
   route: string,
-  { data = {}, callables = {}, signedIn = true }: World = {}
+  { data = {}, callables = {}, signedIn = true, latency }: World = {}
 ) {
   window.__SCREENSHOT_FIXTURE = data
   window.__SCREENSHOT_CALLABLES = callables
+  window.__SCREENSHOT_LATENCY_MS = latency
   useUserStore().setUser(signedIn ? getAuth().currentUser : null)
-  return mountSuspended(App, {
+  const app = await mountSuspended(App, {
     route,
     attachTo: document.body,
     // mountSuspended leaves it out, and Vuetify's `to` prop then does nothing
     global: { components: { RouterLink } },
   })
+  onTestFinished(() => app.unmount())
+  return app
 }
 
 // Retries until the page has caught up; generous because CI machines are slow
@@ -49,4 +53,15 @@ export function buttonNamed(name: string): HTMLElement {
   )
   if (!button) throw new Error(`No button named "${name}"`)
   return button
+}
+
+// Everything the page has shown since the call
+export function watchPage() {
+  const seen: string[] = []
+  const observer = new MutationObserver(() =>
+    seen.push(document.body.textContent ?? '')
+  )
+  observer.observe(document.body, { childList: true, subtree: true })
+  onTestFinished(() => observer.disconnect())
+  return () => seen.join('\n')
 }

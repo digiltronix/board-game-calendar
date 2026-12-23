@@ -6,7 +6,8 @@ description: Drive the running app (mocked Firebase) with Playwright to verify U
 # Verifying UI changes in this repo
 
 The app runs fully mocked (no Firebase credentials) in screenshot mode; DB
-writes no-op and resolve, so full flows (form submits, navigation) work.
+writes land in the in-memory fixture, so full flows (form submits, navigation)
+work.
 
 ## Recipe
 

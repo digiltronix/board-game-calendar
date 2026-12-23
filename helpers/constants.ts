@@ -5,5 +5,4 @@ export default {
   MinPhoneSearchDigits: 7,
   NumberToShow: 10,
   PrimaryNameType: 'primary',
-  LoadingTimeoutInMs: 2000,
 }
