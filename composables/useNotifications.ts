@@ -1,138 +1,119 @@
 import { ref, computed } from 'vue'
-import { ref as dbRef, get, update, remove } from 'firebase/database'
+import { ref as dbRef, get, set, remove } from 'firebase/database'
 import { getApp } from 'firebase/app'
 
 export type NotificationPermissionState =
-  | 'default'
-  | 'granted'
-  | 'denied'
-  | 'unsupported'
+  'default' | 'granted' | 'denied' | 'unsupported'
 
-// Keyed by the FCM registration token itself (RTDB keys forbid only
-// '.', '#', '$', '[', ']', '/', none of which appear in an FCM token) so
-// re-enabling on the same device overwrites the same entry rather than
-// piling up duplicates. Value is the epoch-ms write time — enough for a
-// possible future stale-token sweep, nothing more.
-function tokenPath(uid: string, token: string): string {
-  return `users/${uid}/fcmTokens/${token}`
-}
+// What sendPushToUser in functions/src/index.ts puts in a message
+type PushData = { title: string; body: string; link: string }
 
 const supported =
   typeof window !== 'undefined' &&
   'Notification' in window &&
   'serviceWorker' in navigator
 
+// Module-scoped, like the state below, so every component sees the same.
 const permission = ref<NotificationPermissionState>(
   supported
     ? (Notification.permission as NotificationPermissionState)
     : 'unsupported'
 )
 
-// Whether *this account* has a saved token anywhere — distinct from browser
-// `permission`, which the browser never lets us revoke programmatically, so
-// it stays 'granted' even after the user hits "Turn off" here. Module-scoped
-// (like `permission`) so every component sees the same state.
-const tokenSaved = ref(false)
-// The uid the one-time fcmTokens existence check below was last run for —
-// re-runs whenever the signed-in account changes (uid, not just a boolean),
-// so switching accounts in the same SPA session without a reload doesn't
-// keep showing the previous account's push status.
-let statusCheckedForUid: string | null = null
+// Whether this device is registered for the account's pushes; null until
+// checked. Distinct from `permission`, which only the browser's own settings
+// can revoke: it stays 'granted' after the user hits "Turn off" here.
+const registered = ref<boolean | null>(null)
+// The uid that `registered` is about, so that switching accounts without a
+// reload checks again instead of showing the previous account's status.
+let checkedUid: string | undefined
 
-// This device's current FCM token, once known (set by enable(), read by
-// disable() so it doesn't need to ask FCM again just to learn what to
-// delete). Not persisted — a reload starts this back at null, and disable()
-// falls back to asking FCM for it in that case.
-const currentToken = ref<string | null>(null)
-
-// Module-scoped so the foreground listener is attached at most once per
-// page load regardless of how many components call useNotifications().
+// Attached at most once per page load, however many components call
+// useNotifications().
 let foregroundListenerAttached = false
 
+// The service worker's onBackgroundMessage only fires while no tab is visible;
+// otherwise Firebase delivers here. Shown through the service worker, because
+// `new Notification()` throws on Android; its notificationclick handler opens
+// the link.
 async function attachForegroundListener() {
-  if (foregroundListenerAttached || !supported) return
+  if (foregroundListenerAttached) return
   foregroundListenerAttached = true
   const { getMessaging, onMessage } = await import('firebase/messaging')
-  const messaging = getMessaging(getApp())
-  // The service worker's onBackgroundMessage only fires while the app isn't
-  // focused; when it is, Firebase delivers here instead — surface it as a
-  // native notification rather than plumbing a global toast bus through
-  // every page just for this one background/foreground split.
-  onMessage(messaging, (payload) => {
-    const title = payload.notification?.title ?? 'Board Game Calendar'
-    const link = payload.fcmOptions?.link ?? payload.data?.link ?? '/'
-    const notification = new Notification(title, {
-      body: payload.notification?.body,
+  onMessage(getMessaging(getApp()), async ({ data, messageId }) => {
+    const { title, body, link } = data as PushData
+    const registration = await useServiceWorker().register()
+    await registration?.showNotification(title, {
+      body,
       icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      data: { link },
+      tag: messageId, // every visible tab gets the message; show it once
     })
-    // A native Notification click fires outside any Vue/Nuxt component
-    // context, so this uses a plain navigation rather than navigateTo() (the
-    // service worker's notificationclick handler does the same for the
-    // background-message case).
-    notification.onclick = () => {
-      window.focus()
-      window.location.href = link
-    }
   })
 }
 
+// Where this device's registration for the account's pushes is stored. Keyed by
+// the FCM token itself (RTDB keys forbid only '.', '#', '$', '[', ']', '/', none
+// of which appear in one), so re-enabling overwrites the entry.
+async function deviceTokenPath(uid: string, vapidKey: string): Promise<string> {
+  const registration = await useServiceWorker().register()
+  if (!registration) throw new Error('Notifications are not available')
+  const { getMessaging, getToken } = await import('firebase/messaging')
+  const token = await getToken(getMessaging(getApp()), {
+    vapidKey,
+    serviceWorkerRegistration: registration,
+  })
+  return `users/${uid}/fcmTokens/${token}`
+}
+
 export function useNotifications() {
-  const nuxtApp = useNuxtApp()
-  const db = nuxtApp.$db
+  const db = useNuxtApp().$db
   const userStore = useUserStore()
-  const runtimeConfig = useRuntimeConfig()
+  const vapidKey = useRuntimeConfig().public.fcmVapidKey as string
   const enabling = ref(false)
 
-  const enabled = computed(() => permission.value === 'granted' && tokenSaved.value)
+  const enabled = computed(
+    () => permission.value === 'granted' && registered.value === true
+  )
+  const canEnable = computed(
+    () =>
+      permission.value === 'default' ||
+      (permission.value === 'granted' && registered.value === false)
+  )
 
-  const uid = userStore.user?.uid
-  if (supported && permission.value === 'granted' && uid) {
-    // Already granted from a previous visit — reattach the foreground
-    // listener (no new permission prompt, nothing written) so pushes still
-    // surface while the tab is focused, and check whether a token is still
-    // on file so the "Turn off" state is accurate. Both no-op once already
-    // done for this uid.
-    attachForegroundListener()
-    if (statusCheckedForUid !== uid) {
-      statusCheckedForUid = uid
-      get(dbRef(db, `users/${uid}/fcmTokens`)).then((snap) => {
-        tokenSaved.value = snap.exists()
-      })
+  async function checkRegistration(uid: string) {
+    let found = false
+    try {
+      const path = await deviceTokenPath(uid, vapidKey)
+      found = (await get(dbRef(db, path))).exists()
+    } catch (err) {
+      console.error('Could not check the notification status', err)
     }
-  } else if (!uid && statusCheckedForUid !== null) {
-    // Signed out — clear so a different account signing in next is checked
-    // from scratch instead of inheriting this account's last known status.
-    statusCheckedForUid = null
-    tokenSaved.value = false
+    if (checkedUid === uid) registered.value = found
   }
 
-  async function enable(): Promise<boolean> {
-    if (!supported) return false
-    if (!runtimeConfig.public.fcmVapidKey) {
-      console.error('FCM_VAPID_KEY is not configured')
-      return false
+  const uid = userStore.user?.uid
+  if (checkedUid !== uid) {
+    checkedUid = uid
+    registered.value = false
+    if (uid && permission.value === 'granted') {
+      // Granted on an earlier visit; neither call prompts the user again.
+      registered.value = null
+      void attachForegroundListener()
+      void checkRegistration(uid)
     }
+  }
+
+  // Resolves to false when the user doesn't grant permission
+  async function enable(): Promise<boolean> {
     enabling.value = true
     try {
-      const result = await Notification.requestPermission()
-      permission.value = result as NotificationPermissionState
-      if (result !== 'granted') return false
-
-      const registration = await useServiceWorker().register()
-      if (!registration) return false
-
-      const { getMessaging, getToken } = await import('firebase/messaging')
-      const messaging = getMessaging(getApp())
-      const token = await getToken(messaging, {
-        vapidKey: runtimeConfig.public.fcmVapidKey,
-        serviceWorkerRegistration: registration,
-      })
-      if (!token) return false
-
-      const uid = userStore.user!.uid
-      await update(dbRef(db), { [tokenPath(uid, token)]: Date.now() })
-      currentToken.value = token
-      tokenSaved.value = true
+      permission.value = await Notification.requestPermission()
+      if (permission.value !== 'granted') return false
+      const path = await deviceTokenPath(userStore.user!.uid, vapidKey)
+      await set(dbRef(db, path), Date.now())
+      registered.value = true
       await attachForegroundListener()
       return true
     } finally {
@@ -140,41 +121,21 @@ export function useNotifications() {
     }
   }
 
-  // Stops this device from receiving pushes by deleting its stored token.
-  // Browser notification permission itself can only be revoked by the user
-  // via browser settings — there's no programmatic API for that, so
-  // `permission` stays 'granted' and `tokenSaved` is what flips instead.
-  // Returns false (and leaves `tokenSaved` untouched) when the token can't be
-  // determined, rather than reporting success it can't back up — otherwise a
-  // transient getToken() failure would show "notifications off" while the
-  // real token is still on file and the device keeps receiving pushes.
-  async function disable(): Promise<boolean> {
-    if (!supported) return false
-    const uid = userStore.user?.uid
-    if (!uid) return false
-
-    let token = currentToken.value
-    if (!token) {
-      // Not known from this session (e.g. the page was reloaded after
-      // enabling) — ask FCM for the current one so there's something to
-      // delete rather than guessing.
-      if (!runtimeConfig.public.fcmVapidKey) return false
-      const registration = await useServiceWorker().register()
-      if (!registration) return false
-      const { getMessaging, getToken } = await import('firebase/messaging')
-      const messaging = getMessaging(getApp())
-      token = await getToken(messaging, {
-        vapidKey: runtimeConfig.public.fcmVapidKey,
-        serviceWorkerRegistration: registration,
-      }).catch(() => null)
-    }
-    if (!token) return false
-
-    await remove(dbRef(db, tokenPath(uid, token)))
-    currentToken.value = null
-    tokenSaved.value = false
-    return true
+  // Stops this device from receiving the account's pushes
+  async function disable(): Promise<void> {
+    await remove(
+      dbRef(db, await deviceTokenPath(userStore.user!.uid, vapidKey))
+    )
+    registered.value = false
   }
 
-  return { permission, enabled, enabling, supported, enable, disable }
+  return {
+    permission,
+    enabled,
+    canEnable,
+    enabling,
+    supported,
+    enable,
+    disable,
+  }
 }

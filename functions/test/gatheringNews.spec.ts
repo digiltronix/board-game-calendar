@@ -12,6 +12,13 @@ vi.mock('firebase-admin/auth', () => ({
   }),
 }))
 
+const { sendEachForMulticast } = vi.hoisted(() => ({
+  sendEachForMulticast: vi.fn(async (_message: object) => ({ responses: [] })),
+}))
+vi.mock('firebase-admin/messaging', () => ({
+  getMessaging: () => ({ sendEachForMulticast }),
+}))
+
 type Email = { to: string; subject: string; html: string }
 let emails: Email[]
 
@@ -121,6 +128,28 @@ describe('canceling a gathering', () => {
     await setState('confirmed', 'canceled')
 
     expect(recipients()).toEqual(['ann@example.com', 'ben@example.com'])
+  })
+
+  it('leaves showing the push to the service worker', async () => {
+    Object.assign(window.__SCREENSHOT_FIXTURE!, {
+      users: { ann: { fcmTokens: { phone: 1 } } },
+    })
+
+    await setState('confirmed', 'canceled')
+
+    // Firebase would show a `notification` payload too, so twice in all
+    expect(sendEachForMulticast.mock.calls).toEqual([
+      [
+        {
+          tokens: ['phone'],
+          data: {
+            title: expect.stringContaining('canceled'),
+            body: 'Hosted by Sam',
+            link: expect.stringContaining('/calendar'),
+          },
+        },
+      ],
+    ])
   })
 
   it('tells people who have not answered an email invite, once', async () => {

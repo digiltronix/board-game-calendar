@@ -479,6 +479,8 @@ async function getProfileName(uid: string): Promise<string> {
 // notification out to every token on file for that account, and prunes any
 // token FCM reports as no-longer-registered (uninstalled app, revoked
 // permission, expired token) so the list doesn't grow unboundedly stale.
+// Data only: Firebase displays a message with a `notification` by itself, on
+// top of the one that the app's own service worker shows.
 async function sendPushToUser(
   uid: string,
   notification: { title: string; body: string; link: string }
@@ -491,8 +493,7 @@ async function sendPushToUser(
 
     const response = await getMessaging().sendEachForMulticast({
       tokens,
-      notification: { title: notification.title, body: notification.body },
-      webpush: { fcmOptions: { link: notification.link } },
+      data: notification,
     })
 
     const staleTokens = response.responses
