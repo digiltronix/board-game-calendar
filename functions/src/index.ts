@@ -8,7 +8,7 @@ import {
 } from 'firebase-functions/v2/database'
 import { defineSecret } from 'firebase-functions/params'
 import { initializeApp } from 'firebase-admin/app'
-import { getAuth } from 'firebase-admin/auth'
+import { getAuth, type DecodedIdToken } from 'firebase-admin/auth'
 import { getDatabase } from 'firebase-admin/database'
 import { getMessaging } from 'firebase-admin/messaging'
 import { parseString } from 'xml2js'
@@ -726,6 +726,19 @@ export const onGatheringEmailInviteRemoved = onValueDeleted(
   }
 )
 
+// Email invites are matched by address, so the account has to have proven that
+// the address is its own. 'permission-denied' is kept for this one refusal: the
+// calendar page answers it by explaining what to do.
+function verifiedEmail(token: DecodedIdToken): string {
+  if (!token.email || !token.email_verified) {
+    throw new HttpsError(
+      'permission-denied',
+      'This account has no verified email address.'
+    )
+  }
+  return token.email.toLowerCase()
+}
+
 // Converts an email invite into a proper guest entry. Called from the calendar
 // page when a user follows an email invite link and isn't yet in the guest list.
 // Runs as admin so it can bypass the mutual-friendship check in the DB rules.
@@ -745,13 +758,7 @@ export const acceptEmailInvite = onCall(
     if (response !== 'accepted' && response !== 'declined') {
       throw new HttpsError('invalid-argument', 'Invalid response')
     }
-    const userEmail = request.auth.token.email?.toLowerCase()
-    if (!userEmail) {
-      throw new HttpsError('failed-precondition', 'Account has no email address')
-    }
-    if (!request.auth.token.email_verified) {
-      throw new HttpsError('failed-precondition', 'Email address must be verified')
-    }
+    const userEmail = verifiedEmail(request.auth.token)
     const uid = request.auth.uid
     const db = getDatabase()
     const gatheringSnap = await db.ref(`gatherings/${gatheringId}`).get()
@@ -760,10 +767,16 @@ export const acceptEmailInvite = onCall(
       throw new HttpsError('not-found', 'Gathering not found')
     }
     if (gathering.state === 'canceled') {
-      throw new HttpsError('failed-precondition', 'Gathering has been canceled')
+      throw new HttpsError(
+        'failed-precondition',
+        'This gathering has been canceled.'
+      )
     }
     if (uid === gathering.host) {
-      throw new HttpsError('failed-precondition', 'Host cannot accept their own email invite')
+      throw new HttpsError(
+        'failed-precondition',
+        "You're hosting this gathering."
+      )
     }
     const emailInvites = (gathering.emailInvites ?? {}) as Record<string, string>
     const inviteEntry = Object.entries(emailInvites).find(
@@ -805,13 +818,7 @@ export const listMyEmailInvites = onCall(
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Must be signed in')
     }
-    const userEmail = request.auth.token.email?.toLowerCase()
-    if (!userEmail) {
-      throw new HttpsError('failed-precondition', 'Account has no email address')
-    }
-    if (!request.auth.token.email_verified) {
-      throw new HttpsError('failed-precondition', 'Email address must be verified')
-    }
+    const userEmail = verifiedEmail(request.auth.token)
     const uid = request.auth.uid
     const db = getDatabase()
     const emailHash = hashEmail(userEmail)
