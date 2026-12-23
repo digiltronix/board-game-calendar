@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { get, ref, set, update } from '~/helpers/screenshot/firebase-database'
+import { get, ref } from '~/helpers/screenshot/firebase-database'
 import { facebookDataDeletion } from '../src/index'
 
 const { getUserByProviderUid, deleteUser } = vi.hoisted(() => ({
@@ -14,17 +14,7 @@ vi.mock('firebase-admin/auth', () => ({
     deleteUser,
   }),
 }))
-// The app's in-memory database, behind the admin SDK's method-style API
-vi.mock('firebase-admin/database', () => ({
-  getDatabase: () => ({
-    ref: (path = '') => ({
-      get: () => get(ref(null, path)),
-      set: (value: unknown) => set(ref(null, path), value),
-      update: (values: Record<string, unknown>) =>
-        update(ref(null, path), values),
-    }),
-  }),
-}))
+vi.mock('firebase-admin/database', () => import('./adminDatabase'))
 
 const SECRET = 'test-secret'
 

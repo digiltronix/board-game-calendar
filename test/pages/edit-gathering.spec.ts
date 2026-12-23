@@ -60,3 +60,37 @@ it('keeps the answers that arrive while the host is editing', async () => {
   expect(savedAt('userGatherings/cat/g1')).toBe(true)
   expect(savedAt('userGatherings/ben/g1')).toBeUndefined()
 })
+
+it('asks guests who accepted to answer again when the date moves', async () => {
+  const app = await openApp('/gatherings/new?id=g1', {
+    data: {
+      gatherings: {
+        g1: {
+          state: 'pending',
+          datetime: '2099-05-01T23:00:00.000Z',
+          timezone: 'America/New_York',
+          initiator: ME,
+          host: ME,
+          maxGuests: 0,
+          guests: { ann: 'accepted', ben: 'declined' },
+        },
+      },
+    },
+  })
+  await eventually(() => app.get('input[type="date"]'))
+  expect(app.text()).not.toContain('will be asked again')
+
+  // Dee joins from an email invite while the form is open
+  await update(ref(getDatabase(), 'gatherings/g1/guests'), { dee: 'accepted' })
+  await app.get('input[type="date"]').setValue('2099-05-08')
+  expect(app.text()).toContain('will be asked again')
+  buttonNamed('Save changes').click()
+
+  await eventually(() =>
+    expect(savedAt('gatherings/g1/guests')).toEqual({
+      ann: 'invited',
+      ben: 'declined',
+      dee: 'invited',
+    })
+  )
+})

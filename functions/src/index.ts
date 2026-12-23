@@ -1065,6 +1065,35 @@ export const onGuestResponse = onValueWritten(
   }
 )
 
+// Emails and pushes the same news to several users. Each one is on their own:
+// a deleted account or a failed send must not keep the others from hearing.
+async function notifyUsers(
+  uids: string[],
+  news: {
+    subject: string
+    hostName: string
+    html: string
+    attachments?: EmailAttachment[]
+  }
+): Promise<void> {
+  await Promise.all(
+    uids.map(async (uid) => {
+      await sendPushToUser(uid, {
+        title: news.subject,
+        body: `Hosted by ${news.hostName}`,
+        link: `${APP_URL}/calendar`,
+      })
+      try {
+        const { email } = await getAuth().getUser(uid)
+        if (email)
+          await sendEmail(email, news.subject, news.html, news.attachments)
+      } catch (err) {
+        console.error(`Could not email ${uid}:`, err)
+      }
+    })
+  )
+}
+
 export const onGatheringStateChange = onValueUpdated(
   {
     ref: 'gatherings/{gatheringId}/state',
@@ -1092,10 +1121,7 @@ export const onGatheringStateChange = onValueUpdated(
       )
       .map(([uid]) => uid)
     if (notifyUids.length === 0) return
-    const [hostName, guestUsers] = await Promise.all([
-      getProfileName(gathering.host as string),
-      Promise.all(notifyUids.map((uid) => getAuth().getUser(uid))),
-    ])
+    const hostName = await getProfileName(gathering.host as string)
     const datetime = formatDatetime(
       gathering.datetime as string,
       gathering.timezone as string
@@ -1104,18 +1130,6 @@ export const onGatheringStateChange = onValueUpdated(
       newState === 'confirmed'
         ? `Game night confirmed: ${datetime}`
         : `Game night canceled: ${datetime}`
-    // Pushed by uid directly (unlike the email loop below, which needs each
-    // guest's auth record for their address) — a guest with no token on file
-    // just gets no push, same as a guest with no email gets no email.
-    await Promise.all(
-      notifyUids.map((uid) =>
-        sendPushToUser(uid, {
-          title: subject,
-          body: `Hosted by ${hostName}`,
-          link: `${APP_URL}/calendar`,
-        })
-      )
-    )
     const safeHost = escapeHtml(hostName)
     const safeDatetime = escapeHtml(datetime)
     const calEvent = toCalendarEvent(gatheringId, gathering, hostName)
@@ -1131,12 +1145,81 @@ ${calendarLinkHtml(calEvent)}`
     // for a cancellation.
     const attachments =
       newState === 'confirmed' ? [icsAttachment(calEvent)] : undefined
-    const emails = guestUsers
-      .map((u) => u.email)
-      .filter((e): e is string => !!e)
-    await Promise.all(
-      emails.map((email) => sendEmail(email, subject, html, attachments))
+    await notifyUsers(notifyUids, { subject, hostName, html, attachments })
+  }
+)
+
+// Tells guests when the host moves a gathering to another date or place.
+// Watches the whole gathering, so that changing both sends one message.
+// Guests who declined hear nothing, and those the same edit added get an
+// invite instead. No retry: see notifyUsers and SendResult.
+export const onGatheringMoved = onValueUpdated(
+  {
+    ref: 'gatherings/{gatheringId}',
+    secrets: [RESEND_API_KEY],
+    instance: 'board-game-calendar-3ae94-default-rtdb',
+  },
+  async (event) => {
+    const before = event.data.before.val() as GatheringRecord
+    const after = event.data.after.val() as GatheringRecord
+    const oldPlace = optionalString(before.location)
+    const newPlace = optionalString(after.location)
+    const isNewDate = after.datetime !== before.datetime
+    if (!isNewDate && newPlace === oldPlace) return
+    if (after.state === 'canceled') return
+
+    const { gatheringId } = event.params
+    const hostUid = after.host as string
+    const hostName = await getProfileName(hostUid)
+    const dateOf = (gathering: GatheringRecord) =>
+      formatDatetime(
+        gathering.datetime as string,
+        gathering.timezone as string | undefined
+      )
+    const newDate = dateOf(after)
+    const subject = isNewDate
+      ? `Game night moved to ${newDate}`
+      : `Game night on ${newDate} has a new place`
+    const calEvent = toCalendarEvent(gatheringId, after, hostName)
+    const parts = [
+      `<p><strong>${escapeHtml(hostName)}</strong> has changed the board game night on <strong>${escapeHtml(dateOf(before))}</strong>.</p>`,
+    ]
+    if (isNewDate)
+      parts.push(`<p><strong>New date:</strong> ${escapeHtml(newDate)}</p>`)
+    if (newPlace !== oldPlace)
+      parts.push(
+        `<p><strong>New place:</strong> ${escapeHtml(newPlace ?? 'not set yet')}</p>`
+      )
+    if (isNewDate)
+      parts.push(
+        '<p>Can you make the new date? Please answer again, even if you already accepted.</p>',
+        rsvpButtonsHtml(gatheringId)
+      )
+    parts.push(
+      `<p><a href="${APP_URL}/calendar">View on your calendar</a></p>`,
+      calendarLinkHtml(calEvent),
+      "<p>If you added the old details to your own calendar, delete that entry. It doesn't update by itself.</p>"
     )
+    const html = parts.join('\n')
+    const attachments = [icsAttachment(calEvent)]
+
+    const guestsBefore = (before.guests ?? {}) as Record<string, string>
+    const guestsAfter = (after.guests ?? {}) as Record<string, string>
+    const uids = Object.keys(guestsAfter).filter(
+      (uid) => uid in guestsBefore && guestsAfter[uid] !== 'declined'
+    )
+    await notifyUsers(uids, { subject, hostName, html, attachments })
+
+    // People invited by email who haven't answered yet
+    const invitesBefore = (before.emailInvites ?? {}) as Record<string, string>
+    const invitesAfter = (after.emailInvites ?? {}) as Record<string, string>
+    for (const [inviteId, email] of Object.entries(invitesAfter)) {
+      if (!(inviteId in invitesBefore)) continue
+      if (!(await tryConsumeEmailInviteQuota(hostUid))) break
+      await sendEmail(email, subject, html, attachments).catch((err) =>
+        console.error(`Could not email invite ${inviteId}:`, err)
+      )
+    }
   }
 )
 

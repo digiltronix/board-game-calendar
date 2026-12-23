@@ -727,6 +727,23 @@ describe('gatherings rules', () => {
     )
   })
 
+  it('lets the host ask a guest who accepted to answer again, friend or not', async () => {
+    await seed('gatherings/g1', {
+      ...baseGathering,
+      guests: { guest1: 'accepted' },
+    })
+    await assertSucceeds(
+      update(ref(db('host1'), 'gatherings/g1'), {
+        datetime: '2026-07-08T19:00:00.000Z',
+        'guests/guest1': 'invited',
+      })
+    )
+    await seed('gatherings/g1/guests/guest1', 'declined')
+    await assertFails(
+      set(ref(db('host1'), 'gatherings/g1/guests/guest1'), 'invited')
+    )
+  })
+
   it('blocks uninvited users from writing a guest response', async () => {
     await seed('gatherings/g1', baseGathering)
     await assertFails(
