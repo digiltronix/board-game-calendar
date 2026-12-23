@@ -26,11 +26,14 @@ const invitedByEmail = (email: string) => ({
   gatherings: { g1: { ...invitation, emailInvites: { i1: email } } },
 })
 
+const refusal = (code: string, message = '') =>
+  Object.assign(new Error(message), { code: `functions/${code}` })
+
 // What the acceptEmailInvite Cloud Function does for the signed-in account
 const acceptEmailInvite = vi.fn(
   async ({ gatheringId, response }: Record<string, string>) => {
     if (savedAt(`gatherings/${gatheringId}/emailInvites/i1`) !== MY_EMAIL)
-      throw Object.assign(new Error(), { code: 'functions/not-found' })
+      throw refusal('not-found')
     await update(ref(useNuxtApp().$db), {
       [`gatherings/${gatheringId}/guests/${ME}`]: response,
       [`userGatherings/${ME}/${gatheringId}`]: true,
@@ -83,6 +86,37 @@ describe('answering from an invite email', () => {
 
     await eventually(() => expect(useRoute().path).toBe('/signin'))
     expect(useRoute().query.redirect).toBe(LINK)
+  })
+
+  it('says when the account has no verified email address', async () => {
+    const app = await openApp(LINK, {
+      data: invitedByEmail(MY_EMAIL),
+      callables: {
+        acceptEmailInvite: () => {
+          throw refusal('permission-denied')
+        },
+      },
+    })
+
+    await eventually(() => {
+      expect(app.text()).toContain('no verified email address')
+      expect(buttonNamed('Switch account')).toBeTruthy()
+    })
+    expect(document.body.textContent).not.toContain('canceled')
+  })
+
+  it('passes on why else the answer was refused', async () => {
+    const reason = "You're hosting this gathering."
+    await openApp(LINK, {
+      data: invitedByEmail(MY_EMAIL),
+      callables: {
+        acceptEmailInvite: () => {
+          throw refusal('failed-precondition', reason)
+        },
+      },
+    })
+
+    await eventually(() => expect(document.body.textContent).toContain(reason))
   })
 })
 

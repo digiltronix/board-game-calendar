@@ -17,16 +17,23 @@
         </v-card-title>
         <v-divider />
         <v-alert
-          v-if="unmatchedInvite"
+          v-if="refusedInvite"
           type="warning"
           variant="tonal"
           closable
           class="ma-6 mb-0"
-          @click:close="unmatchedInvite = null"
+          @click:close="refusedInvite = null"
         >
-          We couldn't find this invite for
-          {{ userStore.user?.email ?? 'this account' }}. If it was sent to
-          another address, switch to that account.
+          <template v-if="refusedInvite.unverified">
+            This account has no verified email address, so we can't tell whether
+            the invite is yours. To answer it, sign in with Google, using the
+            address it was sent to.
+          </template>
+          <template v-else>
+            We couldn't find this invite for
+            {{ userStore.user?.email ?? 'this account' }}. If it was sent to
+            another address, switch to that account.
+          </template>
           <div class="event-actions mt-2">
             <v-btn size="small" color="primary" @click="switchAccount">
               Switch account
@@ -540,8 +547,9 @@ const respondingInviteIds = ref<Set<string>>(new Set())
 type LinkedInvite = { id: string; response: GuestResponse }
 // The answer from such a link, until it is saved or refused
 const linkedInvite = ref(readLinkedInvite())
-// A link that isn't for the signed-in account
-const unmatchedInvite = ref<LinkedInvite | null>(null)
+// A link that the signed-in account can't answer, because its email address
+// isn't verified or isn't the invited one
+const refusedInvite = ref<(LinkedInvite & { unverified: boolean }) | null>(null)
 
 function readLinkedInvite(): LinkedInvite | null {
   const { id, respond } = route.query
@@ -620,9 +628,7 @@ async function acceptEmailInvite(
     const message =
       code === 'functions/not-found'
         ? 'No invitation found for your account.'
-        : code === 'functions/failed-precondition'
-          ? 'This gathering has been canceled.'
-          : helpers.handleError(err).message
+        : helpers.handleError(err).message
     return { code, message }
   }
 }
@@ -654,7 +660,9 @@ async function answerLinkedInvite({ id, response }: LinkedInvite) {
       logEvent('gathering_rsvp', { response, source: 'email_invite_link' })
       showResponseSaved(response)
     } else if (failure.code === 'functions/not-found') {
-      unmatchedInvite.value = { id, response }
+      refusedInvite.value = { id, response, unverified: false }
+    } else if (failure.code === 'functions/permission-denied') {
+      refusedInvite.value = { id, response, unverified: true }
     } else {
       snackbar.value?.showSnackbarWithMessage(failure.message, true)
     }
@@ -663,8 +671,8 @@ async function answerLinkedInvite({ id, response }: LinkedInvite) {
 
 // Signs out and comes back to the same invite link after signing in again
 async function switchAccount() {
-  if (!unmatchedInvite.value) return
-  const { id, response } = unmatchedInvite.value
+  if (!refusedInvite.value) return
+  const { id, response } = refusedInvite.value
   const inviteLink = router.resolve({
     path: routes.calendar,
     query: { id, respond: response },
