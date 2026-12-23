@@ -68,7 +68,7 @@ a Cloud Function.
 
 Client-only check; a guest can accept past capacity. Low impact (over-booking).
 
-### 6. Datetime edits don't notify accepted guests — **Informational**
+### 6. Datetime edits don't notify accepted guests — **Fixed** (Dec 2026, `onGatheringMoved`)
 
 `onGatheringStateChange` only fires on state change. A host can move a confirmed
 event's time and guests aren't emailed. Product gap, not a security issue.

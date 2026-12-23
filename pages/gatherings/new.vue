@@ -41,6 +41,16 @@
                 />
               </v-col>
             </v-row>
+            <v-alert
+              v-if="isNewDate"
+              type="info"
+              variant="tonal"
+              density="compact"
+              class="mb-4"
+            >
+              Your guests will be told about the new date, and anyone who
+              accepted will be asked again.
+            </v-alert>
             <div class="section-label mb-2">Where</div>
             <v-text-field
               v-model="location"
@@ -207,6 +217,7 @@ import type {
   Game,
   Gathering,
   GatheringGame,
+  GuestResponse,
 } from '~/helpers/types'
 
 // Edit (?id=) and new are separate forms: without a key per URL, Nuxt would
@@ -320,7 +331,14 @@ function removeEmailInvite(email: string) {
 
 // Edit mode: /gatherings/new?id={gatheringId} prefills and updates in place
 const editId = typeof route.query.id === 'string' ? route.query.id : null
+const existingDatetime = ref('')
 let existingGuestIds: string[] = []
+const isNewDate = computed(
+  () =>
+    !!existingDatetime.value &&
+    new Date(`${date.value}T${time.value}`).getTime() !==
+      new Date(existingDatetime.value).getTime()
+)
 
 useHead({ title: editId ? 'Edit gathering' : 'New gathering' })
 
@@ -411,6 +429,7 @@ onMounted(async () => {
       emailInviteList.value = Object.values(existingEmailInvitesByKey).map(
         (e) => e.toLowerCase()
       )
+      existingDatetime.value = gathering.datetime
       const dt = new Date(gathering.datetime)
       const pad = (n: number) => String(n).padStart(2, '0')
       date.value = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`
@@ -447,6 +466,14 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+// Whoever accepted the old date has to answer for a new one. Read at save time,
+// to include guests who accepted since the form loaded.
+async function acceptedGuestIds(gatheringId: string): Promise<string[]> {
+  const snapshot = await get(dbRef(db, `gatherings/${gatheringId}/guests`))
+  const guests: Record<string, GuestResponse> = snapshot.val() ?? {}
+  return Object.keys(guests).filter((id) => guests[id] === 'accepted')
+}
 
 async function createGathering() {
   // Flush a typed-but-not-added email invite into the list; abort the save if
@@ -492,12 +519,16 @@ async function createGathering() {
     // write — so the gathering is written first, then the index.
     let gatheringId = editId
     if (editId) {
+      const askAgain = isNewDate.value ? await acceptedGuestIds(editId) : []
       // Only what the host changed: guests may have answered or joined since
       // the form loaded, and writing the whole list would undo that
       await update(dbRef(db, `gatherings/${editId}`), {
         ...details,
         ...Object.fromEntries([
-          ...guests.added.map((guestId) => [`guests/${guestId}`, 'invited']),
+          ...[...askAgain, ...guests.added].map((guestId) => [
+            `guests/${guestId}`,
+            'invited',
+          ]),
           ...guests.removed.map((guestId) => [`guests/${guestId}`, null]),
         ]),
       })
