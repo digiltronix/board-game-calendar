@@ -32,13 +32,25 @@ export function useGatheringDisplay() {
     )
   }
 
+  // Everyone invited, as the host sees them. People invited by email go by
+  // their address, and become guests when they answer.
   function guestEntries(
     gathering: Gathering
-  ): { uid: string; response: GuestResponse }[] {
-    return Object.entries(gathering.guests ?? {}).map(([guestUid, response]) => ({
-      uid: guestUid,
-      response,
-    }))
+  ): { id: string; name: string; response: GuestResponse }[] {
+    const guests = Object.entries(gathering.guests ?? {})
+    const emailInvites = Object.entries(gathering.emailInvites ?? {})
+    return [
+      ...guests.map(([id, response]) => ({
+        id,
+        name: names.value[id] ?? '…',
+        response,
+      })),
+      ...emailInvites.map(([id, email]) => ({
+        id,
+        name: email,
+        response: 'invited' as const,
+      })),
+    ]
   }
 
   return { names, resolveNames, guestEntries }

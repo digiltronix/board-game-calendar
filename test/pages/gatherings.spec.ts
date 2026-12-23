@@ -28,6 +28,20 @@ describe('gatherings', () => {
     expect(savedAt('gatherings/g1/state')).toBe('confirmed')
   })
 
+  it('shows the host who was invited by email', async () => {
+    const app = await openApp('/calendar', {
+      data: {
+        userGatherings: { [ME]: { g1: true } },
+        gatherings: {
+          g1: { ...hosted, emailInvites: { i1: 'sam@example.com' } },
+        },
+      },
+    })
+
+    await eventually(() => expect(app.text()).toContain('sam@example.com'))
+    expect(app.text()).not.toContain('No guests')
+  })
+
   it('lists an invite that was sent to my email address', async () => {
     const app = await openApp('/calendar', {
       callables: {

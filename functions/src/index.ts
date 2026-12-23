@@ -1101,6 +1101,32 @@ async function notifyUsers(
   )
 }
 
+// The addresses that were sent an invite to this gathering and haven't answered
+// it. Clears their emailInviteIndex entries, which lead nowhere once a gathering
+// is canceled. That also limits each address to one cancellation per invite, so
+// the invite's place in the host's quota covers both emails: a cancellation is
+// never held back by the quota, and canceling can't be used to send more mail.
+async function takeUnansweredEmailInvites(
+  gatheringId: string,
+  gathering: GatheringRecord
+): Promise<string[]> {
+  const emails = new Set(
+    Object.values((gathering.emailInvites ?? {}) as Record<string, string>).map(
+      (email) => email.toLowerCase()
+    )
+  )
+  const invited: string[] = []
+  for (const email of emails) {
+    const entry = getDatabase().ref(
+      `emailInviteIndex/${hashEmail(email)}/${gatheringId}`
+    )
+    if (!(await entry.get()).exists()) continue
+    await entry.remove()
+    invited.push(email)
+  }
+  return invited
+}
+
 export const onGatheringStateChange = onValueUpdated(
   {
     ref: 'gatherings/{gatheringId}/state',
@@ -1127,7 +1153,6 @@ export const onGatheringStateChange = onValueUpdated(
           (newState === 'canceled' && status === 'invited')
       )
       .map(([uid]) => uid)
-    if (notifyUids.length === 0) return
     const hostName = await getProfileName(gathering.host as string)
     const datetime = formatDatetime(
       gathering.datetime as string,
@@ -1153,6 +1178,16 @@ ${calendarLinkHtml(calEvent)}`
     const attachments =
       newState === 'confirmed' ? [icsAttachment(calEvent)] : undefined
     await notifyUsers(notifyUids, { subject, hostName, html, attachments })
+    if (newState !== 'canceled') return
+    // People invited by email have no guest entry until they answer
+    for (const email of await takeUnansweredEmailInvites(
+      gatheringId,
+      gathering
+    )) {
+      await sendEmail(email, subject, html).catch((err) =>
+        console.error(`Could not email an invite to ${gatheringId}:`, err)
+      )
+    }
   }
 )
 

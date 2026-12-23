@@ -88,7 +88,7 @@ Pages own routing/layout, composables own data/logic (`composables/`, auto-impor
 - `useFriendActions.ts` — send/accept/decline friend requests, unfriend (multi-path updates)
 - `useAuthSignIn.ts` — OAuth/email sign-in, signup, password reset; writes the initial profile
 - `useMyGatherings.ts` — live list of the user's gatherings via their `userGatherings` index; `loading` clears only once every listed gathering has answered, so a missing one really is missing
-- `useGatheringDisplay.ts` — guest/host display-name resolution for the calendar
+- `useGatheringDisplay.ts` — guest/host display-name resolution for the calendar; `guestEntries` lists guests and unanswered email invites together
 - `useServiceWorker.ts` — registers `public/firebase-messaging-sw.js` (module-scoped, shared registration); see PWA & push notifications below
 - `useInstallPrompt.ts` — captures `beforeinstallprompt` (Android/Chrome only), exposes `canInstall`/`showBanner`/`promptInstall()`
 - `useNotifications.ts` — notification permission + FCM token lifecycle: `permission`, `enabled` (permission granted **and** a token is on file — these can diverge, see the file), `enable()`, `disable()`
@@ -188,8 +188,10 @@ type Gathering = {
 // verified sign-in email matches an emailInvites entry discover that gathering even without
 // following the exact Accept/Decline link — see listMyEmailInvites. Written by
 // onGatheringEmailInvite when a host adds an email invite, deleted by acceptEmailInvite when
-// consumed and by onGatheringEmailInviteRemoved when the emailInvites entry is removed any
-// other way (host un-invites, gathering deleted, host account deleted)
+// consumed, by onGatheringStateChange when it emails a cancellation to the address (which limits
+// that to one per invite, so it needs no quota of its own), and by onGatheringEmailInviteRemoved
+// when the emailInvites entry is removed any other way (host un-invites, gathering deleted, host
+// account deleted)
 
 // emailInviteRateLimit/{hostUid}: { windowStart: number, count: number } — Cloud-Functions-only,
 // no client .read/.write rule at all (same reasoning as emailInviteIndex — a client that could
@@ -236,7 +238,7 @@ BoardGameGeek XML API v2 — proxied via Firebase Cloud Functions (`bggSearch`, 
 
 ## Email notifications & calendar export
 
-Transactional emails are sent server-side from `functions/src/index.ts` via Resend (`RESEND_API_KEY` secret; `FROM_EMAIL`; `APP_URL = https://bgc.jasonsuttles.dev` — keep this current with the deployed domain, it backs every email link). Triggers: `onFriendRequest`, `onGatheringInvite`, `onGuestResponse` (guest accepts/declines → host is emailed; skips `invited` seeds, no-op rewrites, and canceled gatherings), `onGatheringStateChange`, `onGatheringMoved` (new date or place → guests who haven't declined, plus unanswered email invites within the host's quota), `onGatheringEmailInvite`. Invite and confirmation emails include the gathering's `location`/`notes` when set (`gatheringDetailsHtml`). `onGatheringEmailInviteRemoved` (no email — see below) mirrors `emailInvites` deletions into `emailInviteIndex`.
+Transactional emails are sent server-side from `functions/src/index.ts` via Resend (`RESEND_API_KEY` secret; `FROM_EMAIL`; `APP_URL = https://bgc.jasonsuttles.dev` — keep this current with the deployed domain, it backs every email link). Triggers: `onFriendRequest`, `onGatheringInvite`, `onGuestResponse` (guest accepts/declines → host is emailed; skips `invited` seeds, no-op rewrites, and canceled gatherings), `onGatheringStateChange` (confirmed → guests who accepted; canceled → also those who haven't answered, email invites included), `onGatheringMoved` (new date or place → guests who haven't declined, plus unanswered email invites within the host's quota), `onGatheringEmailInvite`. Invite and confirmation emails include the gathering's `location`/`notes` when set (`gatheringDetailsHtml`). `onGatheringEmailInviteRemoved` (no email — see below) mirrors `emailInvites` deletions into `emailInviteIndex`.
 
 **Retry semantics** (2nd-gen event functions do **not** retry on error unless the trigger sets `retry: true`): the four single-recipient triggers (`onFriendRequest`, `onGatheringInvite`, `onGuestResponse`, `onGatheringEmailInvite`) set `retry: true` and throw only on *transient* Resend failures (429/5xx/network — `sendEmail` returns `'sent' | 'retry' | 'failed'`), so Eventarc redelivers with backoff; permanent rejections (unverified domain, invalid recipient) are logged and dropped. The multi-recipient `onGatheringStateChange` and `onGatheringMoved` never retry, and send through `notifyUsers`, where one recipient's failure can't stop the others — redelivery would re-send to guests who already got the email. With retry enabled, keep those handlers idempotent and never let a permanently-failing lookup (e.g. `getUser` on a deleted account) throw.
 
