@@ -10,10 +10,11 @@
       item-value="id"
       label="Board game search"
       placeholder="Start typing to search"
-      :hint="`Type at least ${constants.MinSearchLength} characters`"
+      :hint="`Type at least ${constants.MinGameSearchLength} characters`"
       prepend-icon="$databaseSearch"
       return-object
-      @blur="displayEntries"
+      @focus="isFocused = true"
+      @blur="onBlur"
       @keyup.enter="searchEnterPressed"
       @click="resetData"
     />
@@ -96,6 +97,18 @@ const {
 } = useBoardGameSearch(toRef(props, 'idsInCollection'), (err) =>
   emit('error', err)
 )
+
+let isFocused = false
+
+function onBlur() {
+  isFocused = false
+  displayEntries()
+}
+
+// The answer to a search can arrive after the user has left the input
+watch(searchResults, () => {
+  if (!isFocused) displayEntries()
+})
 
 function searchEnterPressed() {
   if (!searchResults.value.length) return

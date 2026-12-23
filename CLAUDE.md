@@ -83,7 +83,8 @@ Analytics is **opt-in** — `plugins/01-firebase.client.ts` does not load `fireb
 
 Pages own routing/layout, composables own data/logic (`composables/`, auto-imported):
 
-- `useBoardGameSearch.ts` — BGG API search logic for `GameSearch.vue`
+- `useBggSearch.ts` — BGG search-as-you-type for a `v-autocomplete`; used for rating a game, and by:
+- `useBoardGameSearch.ts` — adds the details list of `GameSearch.vue`
 - `useFriendSearch.ts` — debounced friend search over the queryable\* indexes, annotates friendship status
 - `useFriendActions.ts` — send/accept/decline friend requests, unfriend (multi-path updates)
 - `useAuthSignIn.ts` — OAuth/email sign-in, signup, password reset; writes the initial profile
@@ -229,7 +230,7 @@ Accepted limitations (conscious product trade-offs, not open findings):
 
 BoardGameGeek XML API v2 — proxied via Firebase Cloud Functions (`bggSearch`, `bggThing`):
 
-- Search: `https://boardgamegeek.com/xmlapi2/search?query=<term>&type=boardgame`
+- Search: `https://boardgamegeek.com/xmlapi2/search?query=<term>&type=boardgame` (`&exact=1` for terms under 4 characters, which otherwise match thousands of names)
 - Detail: `https://boardgamegeek.com/xmlapi2/thing?id=<id>`
 - XML is parsed server-side in the functions using `xml2js`; the client receives JSON. `bggThing` also extracts `boardgamecategory` `<link>` values as `categories: string[]` (BGG's genre concept) via the `linkValues()` helper — these feed the collection genre-filter chips
 - **Authorization is required.** Every request must include an `Authorization: Bearer <token>` header. Tokens are created at https://boardgamegeek.com/applications after registering an application (non-commercial license is free). The token is stored in Secret Manager as `BGG_API_KEY` and accessed via `defineSecret('BGG_API_KEY')` in the Cloud Functions. Requests must go to `boardgamegeek.com` (no `www.` prefix) or the token will not work.
