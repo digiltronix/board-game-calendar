@@ -4,5 +4,4 @@ export default {
   MinSearchLength: 4,
   MinPhoneSearchDigits: 7,
   NumberToShow: 10,
-  PrimaryNameType: 'primary',
 }

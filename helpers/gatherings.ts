@@ -44,18 +44,6 @@ export function guestChanges(before: string[], after: string[]) {
   }
 }
 
-export function acceptedCount(gathering: Gathering): number {
-  return Object.values(gathering.guests ?? {}).filter(
-    (response) => response === 'accepted'
-  ).length
-}
-
-export function isFull(gathering: Gathering): boolean {
-  return (
-    gathering.maxGuests > 0 && acceptedCount(gathering) >= gathering.maxGuests
-  )
-}
-
 export function stateColor(state: GatheringState): string {
   return (
     { pending: 'warning', confirmed: 'success', canceled: 'error' }[state] ??

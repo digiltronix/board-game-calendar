@@ -6,9 +6,9 @@ const MAX = 20
 const T0 = 1_800_000_000_000
 
 const next = (
-  current: ReturnType<typeof nextEmailInviteRateLimitState> | null,
+  current: Parameters<typeof nextEmailInviteRateLimitState>[0],
   now = T0
-) => nextEmailInviteRateLimitState(current ?? null, now, WINDOW_MS, MAX)
+) => nextEmailInviteRateLimitState(current, now, WINDOW_MS, MAX)
 
 describe('nextEmailInviteRateLimitState', () => {
   it('starts a fresh window at count 1 when there is no prior state', () => {
@@ -30,28 +30,9 @@ describe('nextEmailInviteRateLimitState', () => {
     expect(next(current, T0)).toEqual({ windowStart: T0, count: MAX })
   })
 
-  it('denies (returns undefined) once count has reached the max', () => {
+  it('denies further requests until the whole window has elapsed', () => {
     const current = { windowStart: T0, count: MAX }
     expect(next(current, T0)).toBeUndefined()
-  })
-
-  it('denies further requests anywhere inside an exhausted window', () => {
-    const current = { windowStart: T0, count: MAX }
-    expect(next(current, T0 + WINDOW_MS - 1)).toBeUndefined()
-  })
-
-  it('is a fixed window with lazy reset, not a true sliding window', () => {
-    // Documents the known, accepted tradeoff (see the comment on this
-    // function) rather than a bug — exhaust a window right at its start,
-    // then confirm a fresh window opens the instant windowMs has elapsed,
-    // regardless of how the calls are spaced within either window.
-    let state = next(null, T0)
-    for (let i = 1; i < MAX; i++) state = next(state, T0 + i)
-    expect(state?.count).toBe(MAX)
-    expect(next(state, T0 + WINDOW_MS)).toBeUndefined()
-    expect(next(state, T0 + WINDOW_MS + 1)).toEqual({
-      windowStart: T0 + WINDOW_MS + 1,
-      count: 1,
-    })
+    expect(next(current, T0 + WINDOW_MS)).toBeUndefined()
   })
 })

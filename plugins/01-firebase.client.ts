@@ -6,13 +6,8 @@ import { getFunctions } from 'firebase/functions'
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check'
 import type { Analytics } from 'firebase/analytics'
 import firebaseConf from '~/firebase.config'
+import type { LogLevel } from '~/helpers/helpers'
 import type { ConsentValue } from '~/composables/useCookieConsent'
-
-export enum LogLevel {
-  INFO = 'info',
-  WARN = 'warn',
-  ERROR = 'error',
-}
 
 export default defineNuxtPlugin(() => {
   if (getApps().length === 0) {

@@ -1,7 +1,5 @@
 import { defineConfig, configDefaults } from 'vitest/config'
 import { defineVitestProject } from '@nuxt/test-utils/config'
-import vue from '@vitejs/plugin-vue'
-import vuetify from 'vite-plugin-vuetify'
 import { fileURLToPath } from 'node:url'
 
 // Page tests run on the in-memory Firebase that `yarn screenshot` uses;
@@ -12,7 +10,6 @@ export default defineConfig(async () => ({
   test: {
     projects: [
       {
-        plugins: [vue(), vuetify({ autoImport: true })],
         test: {
           name: 'unit',
           environment: 'jsdom',
@@ -23,11 +20,6 @@ export default defineConfig(async () => ({
             'test/rules/**',
             'test/pages/**',
           ],
-          server: {
-            deps: {
-              inline: ['vuetify'],
-            },
-          },
         },
         resolve: {
           alias: {

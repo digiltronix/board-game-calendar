@@ -3,6 +3,13 @@
 Backlog of features discussed but deliberately deferred. Promote an item into
 a real issue/PR when it's picked up.
 
+## Smaller ideas
+
+- Confirm a gathering automatically once every guest has answered (the host
+  confirms by hand today).
+- `publicNote` on a collection game, shown to guests of a gathering. The field
+  and its database rule exist; nothing reads or writes it yet.
+
 ## BGG collection import
 
 Let a user import their existing BoardGameGeek collection instead of adding
