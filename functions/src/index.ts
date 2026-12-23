@@ -1316,6 +1316,7 @@ export const facebookDataDeletion = onRequest(
     }
 
     const code = randomBytes(8).toString('hex')
+    let outcome: 'completedAt' | 'failedAt' = 'completedAt'
 
     try {
       const userRecord = await getAuth().getUserByProviderUid(
@@ -1328,23 +1329,23 @@ export const facebookDataDeletion = onRequest(
         `Data deletion ${code}: erased user ${userRecord.uid} (fb ${facebookUserId})`
       )
     } catch (err) {
-      // No linked account means nothing to delete — still a success from
-      // Facebook's perspective. Other errors are logged, but we still return a
-      // 200 with the code so Facebook records the request; the status page and
-      // email contact cover any follow-up.
+      // No linked account means nothing to delete, which counts as done.
+      // Facebook gets a 200 with the code either way, so that the person
+      // always has a status page to check; that page reports a failure.
       if ((err as { code?: string })?.code === 'auth/user-not-found') {
         console.log(
           `Data deletion ${code}: no account linked to fb ${facebookUserId}`
         )
       } else {
+        outcome = 'failedAt'
         console.error(`Data deletion ${code} failed:`, err)
       }
     }
 
-    // Record the request so the status URL has something to confirm against.
+    // Read by the status page, pages/data-deletion.vue
     await getDatabase()
       .ref(`dataDeletionRequests/${code}`)
-      .set({ completedAt: Date.now() })
+      .set({ [outcome]: Date.now() })
 
     res.status(200).json({
       url: `${APP_URL}/data-deletion?code=${code}`,

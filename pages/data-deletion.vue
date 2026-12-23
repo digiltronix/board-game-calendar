@@ -13,16 +13,30 @@
         <v-divider />
         <v-card-text class="pa-6 legal">
           <div v-if="code" class="confirmation">
-            <p>
-              Your data deletion request has been received. We've erased the
-              personal data associated with the account linked to it.
+            <v-progress-linear
+              v-if="result === 'checking'"
+              indeterminate
+              color="primary"
+              aria-label="Checking your request"
+            />
+            <p v-else-if="result === 'completed'">
+              Your data deletion request is complete. We no longer hold personal
+              data for the account linked to it.
+            </p>
+            <p v-else-if="result === 'failed'">
+              We couldn't finish your data deletion request, so some of your
+              data may still be here. Email us the code below and we'll delete
+              it.
+            </p>
+            <p v-else>
+              We couldn't find the result of this request. Email us the code
+              below and we'll check it.
             </p>
             <p class="confirmation-code">
               Reference code: <strong>{{ code }}</strong>
             </p>
             <p>
-              Keep this code if you'd like to ask us about the request. Questions?
-              Email
+              Questions? Email
               <a href="mailto:privacy@jasonsuttles.dev"
                 >privacy@jasonsuttles.dev</a
               >.
@@ -31,8 +45,8 @@
 
           <h2 class="legal-h2">How to delete your account and data</h2>
           <p>
-            You can have everything we hold about you removed at any time, in any
-            of these ways:
+            You can have everything we hold about you removed at any time, in
+            any of these ways:
           </p>
           <ul>
             <li>
@@ -48,8 +62,8 @@
               reasonable time.
             </li>
             <li>
-              <strong>Through Facebook</strong> — if you signed in with Facebook,
-              removing Board Game Calendar from your Facebook
+              <strong>Through Facebook</strong> — if you signed in with
+              Facebook, removing Board Game Calendar from your Facebook
               <a
                 href="https://www.facebook.com/settings?tab=applications"
                 target="_blank"
@@ -64,9 +78,9 @@
           <h2 class="legal-h2">What gets deleted</h2>
           <p>
             We remove your profile, your game collection and notes, your friends
-            and friend requests, and the gatherings you host. Gatherings you were
-            only invited to have your entry removed. Backups and security logs may
-            persist briefly before rotating out.
+            and friend requests, and the gatherings you host. Gatherings you
+            were only invited to have your entry removed. Backups and security
+            logs may persist briefly before rotating out.
           </p>
 
           <p class="mt-6">
@@ -81,12 +95,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { ref as dbRef, get } from 'firebase/database'
+import helpers from '~/helpers/helpers'
 import routes from '~/helpers/routes'
 
 useHead({ title: 'Data deletion' })
 
 const route = useRoute()
+const db = useNuxtApp().$db
 const code = computed(() => {
   const c = route.query.code
   const value = Array.isArray(c) ? c[0] : c
@@ -94,6 +111,22 @@ const code = computed(() => {
   return typeof value === 'string' && /^[a-f0-9]{8,32}$/.test(value)
     ? value
     : ''
+})
+
+const result = ref<'checking' | 'completed' | 'failed' | 'unknown'>('checking')
+
+onMounted(async () => {
+  if (!code.value) return
+  try {
+    const request = (
+      await get(dbRef(db, `dataDeletionRequests/${code.value}`))
+    ).val()
+    if (request?.completedAt) result.value = 'completed'
+    else result.value = request?.failedAt ? 'failed' : 'unknown'
+  } catch (err) {
+    helpers.handleError(err)
+    result.value = 'unknown'
+  }
 })
 </script>
 

@@ -197,6 +197,11 @@
         }
       }
     },
+    "dataDeletionRequests": {
+      "$code": {
+        ".read": true
+      }
+    },
     "emailInviteIndex": {
       ".read": false,
       ".write": false
