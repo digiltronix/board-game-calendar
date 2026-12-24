@@ -6,9 +6,9 @@ import {
   type User,
 } from 'firebase/auth'
 import { ref as dbRef, get, update } from 'firebase/database'
-import { parsePhoneNumber } from 'awesome-phonenumber'
 import helpers from '~/helpers/helpers'
 import { authErrorMessage } from '~/helpers/authErrors'
+import { digitsOf, nameFields, nationalPhone } from '~/helpers/profile'
 import { redirectTarget } from '~/helpers/redirect'
 
 export function useAuthSignIn() {
@@ -36,26 +36,20 @@ export function useAuthSignIn() {
   // current here. Absent fields are skipped, not nulled — a null in update()
   // would delete profile data the user saved (e.g. their phone number) on
   // every sign-in. For the same reason the provider's name is only a start: the
-  // user can change it on /profile.
+  // user can change it on /profile. Writing a saved name again gives profiles
+  // from before queryableLastName that field.
   async function writeProfile(user: User) {
-    const publicProfile: Record<string, string> = {}
-    const name = user.displayName
+    const publicProfile: Record<string, string | null> = {}
     const savedName = await get(dbRef(db, `profiles/${user.uid}/name`))
-    if (name && !savedName.exists()) {
-      publicProfile.name = name
-      publicProfile.queryableName = name.toLowerCase()
-    }
+    const name: string | null = savedName.val() ?? user.displayName
+    if (name) Object.assign(publicProfile, nameFields(name))
     if (user.email && user.emailVerified) {
       publicProfile.queryableEmail = user.email.toLowerCase()
     }
     if (user.phoneNumber) {
-      const nationalPhone =
-        parsePhoneNumber(user.phoneNumber, { regionCode: 'US' }).number
-          ?.national ?? user.phoneNumber
-      publicProfile.queryablePhone = nationalPhone.replace(/\D/g, '')
-      await update(dbRef(db, `users/${user.uid}`), {
-        phoneNumber: nationalPhone,
-      })
+      const phoneNumber = nationalPhone(user.phoneNumber) ?? user.phoneNumber
+      publicProfile.queryablePhone = digitsOf(phoneNumber)
+      await update(dbRef(db, `users/${user.uid}`), { phoneNumber })
     }
     if (Object.keys(publicProfile).length) {
       await update(dbRef(db, `profiles/${user.uid}`), publicProfile)

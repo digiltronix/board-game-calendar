@@ -84,7 +84,7 @@ export function useBggSearch(onError: (error: Error) => void) {
     if (selectedItem.value || !input) return
     clearTimeout(timerId)
     const query = input.trim()
-    if (query.length < constants.MinGameSearchLength) return
+    if (query.length < constants.MinSearchLength) return
     timerId = window.setTimeout(
       () => search(query),
       constants.DebounceThrottleInMs

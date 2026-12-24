@@ -68,6 +68,7 @@ Analytics is **opt-in** — `plugins/01-firebase.client.ts` does not load `fireb
 - `helpers/gatherings.ts` — `splitGatherings` (upcoming hosting/invited + a `past` section; a gathering turns past once `datetime` + the 3-hour play window elapses, see `isPast`), state/response color+icon maps, `formatDatetime`, `buildGameItems` (merges the host's own collection with friends' collections into the gathering form's Games select — friend-only games get the friend's name as the list item's `subtitle`; games the host also owns have no subtitle)
 - `helpers/collection.ts` — `filterAndSortCollection` + `collectionGenres`; pure + unit-tested; returns ordered `CollectionEntry[]`
 - `helpers/locations.ts` — saved gathering addresses: `addressToLocation` (multi-line profile address → single-line location), `savedLocationPlan` (save/dedupe/evict decision for `users/{uid}/savedLocations`), `MAX_SAVED_LOCATIONS`; pure + unit-tested
+- `helpers/profile.ts` — `nameFields()` (a name with its search fields), `nationalPhone()` + `digitsOf()` (a phone number as stored and as searched)
 - `helpers/calendar.ts` — `googleCalendarUrl()`, `buildIcs()` (3-hour VEVENT; `LOCATION` from the gathering's `location`, `notes` folded into the description), `downloadIcs()`, `toCalendarEventInput()`. Cloud Functions duplicate this — keep both in sync.
 - `database.rules.json` — Firebase Realtime DB security rules (deployed by `cd.yml`)
 
@@ -111,6 +112,7 @@ Pages own routing/layout, composables own data/logic (`composables/`, auto-impor
 {
   name: string
   queryableName: string // lowercase(name), rule-enforced, indexed for friend search
+  queryableLastName?: string // last word of queryableName, if it has several; rule-enforced, indexed for friend search
   queryableEmail: string // lowercase auth email; rules only accept it from a *verified* token (written at sign-in), indexed for friend search
   queryablePhone: string // digits-only phone number, indexed for friend search
 }
@@ -206,7 +208,7 @@ type Gathering = {
 
 `database.rules.json` covers `profiles/`, `users/`, `friendRequests/`, `blocked/`, `gatherings/`, `userGatherings/`, `dataDeletionRequests/`, `emailInviteIndex/`, and `emailInviteRateLimit/` (deployed automatically by `cd.yml` on push to `main`; manual deploy: `firebase deploy --only database`). All nodes reject unknown keys via `"$other": { ".validate": false }` and bound types/lengths with field-level `.validate` rules.
 
-- `profiles/{uid}` — the public/private profile split: only this node is readable by any authenticated user (required for friend search queries on `queryableName`/`queryableEmail`/`queryablePhone`, all indexed via `.indexOn`); owner-only write. A _new_ `queryableEmail` must match `auth.token.email` **with `email_verified === true`** (so an unverified signup can't squat someone else's address; sign-in writes it once verified, and profile saves preserve the stored value); `name` and `queryableName` must agree (`queryableName === lowercase(name)`, enforced symmetrically so neither can drift); `queryablePhone` must be digits-only.
+- `profiles/{uid}` — the public/private profile split: only this node is readable by any authenticated user (required for friend search queries on `queryableName`/`queryableLastName`/`queryableEmail`/`queryablePhone`, all indexed via `.indexOn`); owner-only write. A _new_ `queryableEmail` must match `auth.token.email` **with `email_verified === true`** (so an unverified signup can't squat someone else's address; sign-in writes it once verified, and profile saves preserve the stored value); `name` and `queryableName` must agree (`queryableName === lowercase(name)`, enforced symmetrically so neither can drift), and `queryableLastName`, when there, must end `queryableName`, so write the three together with `nameFields()`; `queryablePhone` must be digits-only.
 - `users/{uid}` — owner-only read **and** write for phone, address, maxPeople, `savedLocations` (past gathering addresses), `gameOpinions` (ratings + `privateNote`), `fcmTokens` (push registration tokens, see PWA & push notifications below), and the friends list — with one carve-out: `users/{uid}/collection` is additionally readable by *mutual* friends (both sides present in each other's friends lists), which backs the friend-collection view.
 - `friendRequests/{toUid}/{fromUid}` — top-level so authorship is rule-enforced (a request nested under the recipient's own subtree was owner-forgeable). Only the sender can create (not overwrite) a `'pending'` entry, blocked senders can't; only the recipient can delete. Recipient reads their whole node; a sender can read only their own outgoing entry.
 - `blocked/{ownerUid}/{blockedUid}` — owner-only read and write; value must be `true`.

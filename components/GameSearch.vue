@@ -10,7 +10,7 @@
       item-value="id"
       label="Board game search"
       placeholder="Start typing to search"
-      :hint="`Type at least ${constants.MinGameSearchLength} characters`"
+      :hint="`Type at least ${constants.MinSearchLength} characters`"
       prepend-icon="$databaseSearch"
       return-object
       @focus="isFocused = true"

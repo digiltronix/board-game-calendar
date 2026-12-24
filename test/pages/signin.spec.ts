@@ -43,9 +43,13 @@ describe('signing in', () => {
     [
       'takes the name of a new user from the account',
       undefined,
-      'Alex Johnson',
+      { name: 'Alex Johnson', queryableLastName: 'johnson' },
     ],
-    ['keeps the name that the user chose', 'Lex', 'Lex'],
+    [
+      'keeps the name that the user chose, and makes its last name searchable',
+      'Lex Luna',
+      { name: 'Lex Luna', queryableLastName: 'luna' },
+    ],
   ])('%s', async (_, name, expected) => {
     const profile = name && { name, queryableName: name.toLowerCase() }
     const app = await openApp('/signin', {
@@ -58,8 +62,8 @@ describe('signing in', () => {
 
     await eventually(() => expect(useRoute().path).toBe('/gamecollection'))
     expect(savedAt(`profiles/${ME}`)).toMatchObject({
-      name: expected,
-      queryableName: expected.toLowerCase(),
+      ...expected,
+      queryableName: expected.name.toLowerCase(),
     })
   })
 

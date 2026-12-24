@@ -9,11 +9,11 @@ import {
   limitToFirst,
 } from 'firebase/database'
 import constants from '~/helpers/constants'
+import { digitsOf, nationalPhone } from '~/helpers/profile'
 import type { Friend, Person } from '~/helpers/types'
 
-// Debounced friend search over the public profiles/ node's queryableName /
-// queryableEmail / queryablePhone indexes, annotating each result with
-// friendship status.
+// Debounced friend search over the public profiles/ node's queryable*
+// indexes, annotating each result with friendship status.
 export function useFriendSearch(
   friends: Ref<Friend[]>,
   onError: (err: unknown) => void
@@ -25,54 +25,72 @@ export function useFriendSearch(
   const searchQuery = ref<string | null>('')
   const searchResults = ref<Record<string, Person>>({})
   const isSearching = ref(false)
+  const nothingFound = computed(
+    () =>
+      !isSearching.value &&
+      isSearchable(searchQuery.value) &&
+      !Object.keys(searchResults.value).length
+  )
   let searchTimerId: number | undefined
+  // Answers can arrive out of order; only the latest search's counts
+  let latestSearch = 0
+
+  function isSearchable(input: string | null): input is string {
+    return (input?.trim().length ?? 0) >= constants.MinSearchLength
+  }
 
   watch(searchQuery, (input) => {
     clearTimeout(searchTimerId)
-    if (!input || input.length < constants.MinSearchLength) {
+    const thisSearch = ++latestSearch
+    isSearching.value = isSearchable(input)
+    if (!isSearchable(input)) {
       searchResults.value = {}
       return
     }
-    searchTimerId = window.setTimeout(() => {
-      fetchResults(input)
-    }, constants.DebounceThrottleInMs)
+    searchTimerId = window.setTimeout(
+      () => search(input.trim(), () => thisSearch === latestSearch),
+      constants.DebounceThrottleInMs
+    )
   })
 
-  function searchFieldFor(input: string): { field: string; term: string } {
-    const trimmed = input.trim()
-    if (trimmed.includes('@'))
-      return { field: 'queryableEmail', term: trimmed.toLowerCase() }
-    const digits = trimmed.replace(/[\s\-().+]/g, '')
-    if (digits.length >= constants.MinPhoneSearchDigits && /^\d+$/.test(digits))
-      return { field: 'queryablePhone', term: digits }
-    return { field: 'queryableName', term: trimmed.toLowerCase() }
-  }
-
-  async function fetchResults(input: string) {
-    isSearching.value = true
-    try {
-      const { field, term } = searchFieldFor(input)
-      const q = query(
+  async function profilesStarting(field: string, term: string) {
+    const snapshot = await get(
+      query(
         dbRef(db, 'profiles'),
         orderByChild(field),
         startAt(term),
         endAt(term + '\uf8ff'),
         limitToFirst(10)
       )
-      const snapshot = await get(q)
-      const val = snapshot.val()
-      if (!val) {
-        searchResults.value = {}
-        return
-      }
+    )
+    return snapshot.val() as Record<string, Person> | null
+  }
+
+  async function findProfiles(input: string) {
+    if (input.includes('@'))
+      return profilesStarting('queryableEmail', input.toLowerCase())
+    if (
+      /^[\d\s\-().+]+$/.test(input) &&
+      digitsOf(input).length >= constants.MinPhoneSearchDigits
+    )
+      return profilesStarting(
+        'queryablePhone',
+        digitsOf(nationalPhone(input) ?? input)
+      )
+    const [byName, byLastName] = await Promise.all([
+      profilesStarting('queryableName', input.toLowerCase()),
+      profilesStarting('queryableLastName', input.toLowerCase()),
+    ])
+    return { ...byName, ...byLastName }
+  }
+
+  async function search(input: string, isLatest: () => boolean) {
+    try {
       const ownUid = userStore.user!.uid
-      const { [ownUid]: _own, ...others } = val
-      const filtered: Record<string, Person> = others
+      const { [ownUid]: _own, ...filtered } = (await findProfiles(input)) ?? {}
       await Promise.all(
         Object.entries(filtered).map(async ([id, person]) => {
-          person.isFriend = friends.value.some(
-            (friend) => friend.userId === id
-          )
+          person.isFriend = friends.value.some((friend) => friend.userId === id)
           // the rules let a sender read their own outgoing request entry
           const sentSnap = await get(
             dbRef(db, `friendRequests/${id}/${ownUid}`)
@@ -80,13 +98,13 @@ export function useFriendSearch(
           person.requestSent = sentSnap.exists()
         })
       )
-      searchResults.value = filtered
+      if (isLatest()) searchResults.value = filtered
     } catch (err) {
-      onError(err)
+      if (isLatest()) onError(err)
     } finally {
-      isSearching.value = false
+      if (isLatest()) isSearching.value = false
     }
   }
 
-  return { searchQuery, searchResults, isSearching }
+  return { searchQuery, searchResults, isSearching, nothingFound }
 }

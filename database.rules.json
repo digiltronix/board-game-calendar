@@ -2,14 +2,22 @@
   "rules": {
     "profiles": {
       ".read": "auth != null",
-      ".indexOn": ["queryableName", "queryableEmail", "queryablePhone"],
+      ".indexOn": [
+        "queryableName",
+        "queryableLastName",
+        "queryableEmail",
+        "queryablePhone"
+      ],
       "$uid": {
         ".write": "$uid === auth.uid",
         "name": {
           ".validate": "newData.isString() && newData.val().length <= 100 && newData.val().toLowerCase() === newData.parent().child('queryableName').val()"
         },
         "queryableName": {
-          ".validate": "newData.isString() && newData.val().length <= 100 && newData.val() === newData.parent().child('name').val().toLowerCase()"
+          ".validate": "newData.isString() && newData.val().length <= 100 && newData.val() === newData.parent().child('name').val().toLowerCase() && (!newData.parent().child('queryableLastName').exists() || newData.val().endsWith(' ' + newData.parent().child('queryableLastName').val()))"
+        },
+        "queryableLastName": {
+          ".validate": "newData.isString() && newData.parent().child('queryableName').val().endsWith(' ' + newData.val())"
         },
         "queryableEmail": {
           ".validate": "newData.isString() && (newData.val() === data.val() || (auth.token.email_verified === true && newData.val() === auth.token.email.toLowerCase()))"
