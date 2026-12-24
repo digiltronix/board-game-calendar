@@ -39,6 +39,30 @@ describe('signing in', () => {
     await eventually(() => expect(myAnswer()).toBe('accepted'))
   })
 
+  it.each([
+    [
+      'takes the name of a new user from the account',
+      undefined,
+      'Alex Johnson',
+    ],
+    ['keeps the name that the user chose', 'Lex', 'Lex'],
+  ])('%s', async (_, name, expected) => {
+    const profile = name && { name, queryableName: name.toLowerCase() }
+    const app = await openApp('/signin', {
+      signedIn: false,
+      data: { profiles: { [ME]: profile } },
+    })
+    await eventually(() => expect(app.text()).toContain('Welcome back'))
+
+    buttonNamed('Continue with Google').click()
+
+    await eventually(() => expect(useRoute().path).toBe('/gamecollection'))
+    expect(savedAt(`profiles/${ME}`)).toMatchObject({
+      name: expected,
+      queryableName: expected.toLowerCase(),
+    })
+  })
+
   it('mentions no invite to other visitors, and opens the collection', async () => {
     const app = await openApp('/signin', { signedIn: false })
     await eventually(() => expect(app.text()).toContain('Welcome back'))
