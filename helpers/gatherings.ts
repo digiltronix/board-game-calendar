@@ -36,6 +36,15 @@ export function splitGatherings(
   }
 }
 
+// Whether nobody else can accept. The answerInvite Cloud Function enforces it;
+// functions/src/index.ts has its own copy.
+export function isFull({ guests, maxGuests }: Gathering): boolean {
+  const accepted = Object.values(guests ?? {}).filter(
+    (response) => response === 'accepted'
+  )
+  return maxGuests > 0 && accepted.length >= maxGuests
+}
+
 // What an edit does to the guest list: who joins it and who leaves it
 export function guestChanges(before: string[], after: string[]) {
   return {

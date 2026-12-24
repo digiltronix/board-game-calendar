@@ -1,6 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
-import { ref, update } from 'firebase/database'
-import { ME, buttonNamed, eventually, openApp, savedAt, watchPage } from './app'
+import { describe, expect, it } from 'vitest'
+import {
+  ME,
+  buttonNamed,
+  eventually,
+  openApp,
+  refusal,
+  savedAt,
+  watchPage,
+} from './app'
 
 const LINK = '/calendar?id=g1&respond=accepted'
 const EMPTY = 'No gatherings yet'
@@ -26,36 +33,15 @@ const invitedByEmail = (email: string) => ({
   gatherings: { g1: { ...invitation, emailInvites: { i1: email } } },
 })
 
-const refusal = (code: string, message = '') =>
-  Object.assign(new Error(message), { code: `functions/${code}` })
-
-// What the acceptEmailInvite Cloud Function does for the signed-in account
-const acceptEmailInvite = vi.fn(
-  async ({ gatheringId, response }: Record<string, string>) => {
-    if (savedAt(`gatherings/${gatheringId}/emailInvites/i1`) !== MY_EMAIL)
-      throw refusal('not-found')
-    await update(ref(useNuxtApp().$db), {
-      [`gatherings/${gatheringId}/guests/${ME}`]: response,
-      [`userGatherings/${ME}/${gatheringId}`]: true,
-      [`gatherings/${gatheringId}/emailInvites/i1`]: null,
-    })
-  }
-)
-
 describe('answering from an invite email', () => {
   it.each(['invited', 'accepted'])(
     'saves the answer of a guest whose response is "%s" without an error',
     async (response) => {
-      acceptEmailInvite.mockClear()
       const seen = watchPage()
-      await openApp(LINK, {
-        data: asGuest(response),
-        callables: { acceptEmailInvite },
-      })
+      await openApp(LINK, { data: asGuest(response) })
 
       await eventually(() => expect(seen()).toContain('You accepted the inv'))
       expect(savedAt(`gatherings/g1/guests/${ME}`)).toBe('accepted')
-      expect(acceptEmailInvite).not.toHaveBeenCalled()
       await eventually(() => expect(useRoute().fullPath).toBe('/calendar'))
     }
   )
@@ -64,7 +50,6 @@ describe('answering from an invite email', () => {
     const seen = watchPage()
     const app = await openApp(LINK, {
       data: invitedByEmail(MY_EMAIL),
-      callables: { acceptEmailInvite },
     })
 
     await eventually(() => expect(app.text()).toContain('42 Dice Ave'))
@@ -76,7 +61,6 @@ describe('answering from an invite email', () => {
   it('offers to switch when the invite is for another account', async () => {
     const app = await openApp(LINK, {
       data: invitedByEmail('someone.else@example.com'),
-      callables: { acceptEmailInvite },
     })
     await eventually(() =>
       expect(app.text()).toContain(`find this invite for ${MY_EMAIL}`)
@@ -92,7 +76,7 @@ describe('answering from an invite email', () => {
     const app = await openApp(LINK, {
       data: invitedByEmail(MY_EMAIL),
       callables: {
-        acceptEmailInvite: () => {
+        answerInvite: () => {
           throw refusal('permission-denied')
         },
       },
@@ -106,17 +90,46 @@ describe('answering from an invite email', () => {
   })
 
   it('passes on why else the answer was refused', async () => {
-    const reason = "You're hosting this gathering."
+    const reason = 'This gathering is full.'
     await openApp(LINK, {
       data: invitedByEmail(MY_EMAIL),
       callables: {
-        acceptEmailInvite: () => {
+        answerInvite: () => {
           throw refusal('failed-precondition', reason)
         },
       },
     })
 
     await eventually(() => expect(document.body.textContent).toContain(reason))
+  })
+})
+
+describe('a gathering with a maximum', () => {
+  const openCalendar = (guests: Record<string, string>) =>
+    openApp('/calendar', {
+      data: {
+        ...asGuest('invited'),
+        gatherings: { g1: { ...invitation, maxGuests: 1, guests } },
+      },
+    })
+
+  it('lets a guest accept while there is a place', async () => {
+    const app = await openCalendar({ ann: 'invited', [ME]: 'invited' })
+    await eventually(() => expect(app.text()).toContain('42 Dice Ave'))
+    buttonNamed('Accept').click()
+
+    await eventually(() => expect(app.text()).toContain('You accepted'))
+    expect(savedAt(`gatherings/g1/guests/${ME}`)).toBe('accepted')
+  })
+
+  it('lets a guest only decline once it is full', async () => {
+    const app = await openCalendar({ ann: 'accepted', [ME]: 'invited' })
+
+    await eventually(() => expect(app.text()).toContain('Full'))
+    expect(buttonNamed('Accept')).toHaveProperty('disabled', true)
+    buttonNamed('Decline').click()
+
+    await eventually(() => expect(app.text()).toContain('You declined'))
   })
 })
 

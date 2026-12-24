@@ -30,7 +30,7 @@ step.
 
 ## Email-invite RSVP fails on address mismatch
 
-`acceptEmailInvite` requires the signed-in account's verified email to match
+`answerInvite` requires the signed-in account's verified email to match
 the invited address exactly. Someone invited at one address who signs in with
 a different Google/Facebook account is offered "Switch account", which doesn't
 help if they have no account at that address. Possible fixes: let the host re-send to a

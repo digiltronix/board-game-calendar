@@ -88,6 +88,8 @@
               v-model="maxGuests"
               type="number"
               label="Max guests"
+              hint="Not counting you. 0 means no limit."
+              persistent-hint
               :rules="[validation.isMaxGuests]"
               prepend-inner-icon="$accountMultipleOutline"
               class="mb-2"

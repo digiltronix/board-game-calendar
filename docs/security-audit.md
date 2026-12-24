@@ -64,9 +64,9 @@ and harvest names, verified emails, and phone digits. Documented trade-off of
 client-side search on a static site; mitigating it requires moving search behind
 a Cloud Function.
 
-### 5. `maxGuests` not rule-enforced — **Informational** (documented)
+### 5. `maxGuests` not enforced — **Fixed** (Dec 2026, `answerInvite`)
 
-Client-only check; a guest can accept past capacity. Low impact (over-booking).
+A guest could accept past capacity. Low impact (over-booking).
 
 ### 6. Datetime edits don't notify accepted guests — **Fixed** (Dec 2026, `onGatheringMoved`)
 

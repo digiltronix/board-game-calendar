@@ -178,8 +178,7 @@
         },
         "guests": {
           "$guestUid": {
-            ".write": "auth != null && $guestUid === auth.uid && data.exists()",
-            ".validate": "(newData.val() === 'invited' || newData.val() === 'accepted' || newData.val() === 'declined') && ($guestUid === auth.uid || newData.val() === data.val() || (newData.val() === 'invited' && (data.val() === 'accepted' || root.child('users').child($guestUid).child('friends').child(auth.uid).val() === true)))"
+            ".validate": "(newData.val() === 'invited' || newData.val() === 'accepted' || newData.val() === 'declined') && (newData.val() === data.val() || (newData.val() === 'invited' && (data.val() === 'accepted' || root.child('users').child($guestUid).child('friends').child(auth.uid).val() === true)))"
           }
         },
         "games": {

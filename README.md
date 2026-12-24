@@ -87,7 +87,7 @@ Deployed to GitHub Pages via GitHub Actions (`.github/workflows/cd.yml`) on push
 - `datetime: string` — ISO date
 - `initiator: string` — uid
 - `host: string` — uid
-- `maxGuests: number`
+- `maxGuests: number` — how many guests can accept; 0 means no limit
 - `guests?: Record<string, 'invited' | 'accepted' | 'declined'>` — keyed by uid
 - `games?: { id: string, name: string }[]` — denormalized from host's collection
 
