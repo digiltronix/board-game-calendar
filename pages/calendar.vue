@@ -269,9 +269,32 @@
                   size="small"
                   variant="text"
                   color="error"
-                  @click.stop="setState(gathering, 'canceled')"
                 >
                   <v-icon start>$cancel</v-icon>Cancel
+                  <v-dialog activator="parent" max-width="420">
+                    <template #default="{ isActive }">
+                      <v-card title="Cancel this gathering?">
+                        <v-card-text>
+                          {{ formatDatetime(gathering.datetime) }}.
+                          {{ whoHearsOfCancellation(gathering) }}
+                          You can't undo this.
+                        </v-card-text>
+                        <v-card-actions>
+                          <v-spacer />
+                          <v-btn variant="text" @click="isActive.value = false">
+                            Keep gathering
+                          </v-btn>
+                          <v-btn
+                            variant="elevated"
+                            color="error"
+                            @click="setState(gathering, 'canceled')"
+                          >
+                            Cancel gathering
+                          </v-btn>
+                        </v-card-actions>
+                      </v-card>
+                    </template>
+                  </v-dialog>
                 </v-btn>
                 <v-btn
                   v-else
@@ -742,6 +765,15 @@ watch(
 // Only for gatherings the user is a guest of, as in the "Invited" section
 function myResponse(gathering: Gathering): GuestResponse {
   return gathering.guests![uid]!
+}
+
+// As onGatheringStateChange in functions/src/index.ts does it
+function whoHearsOfCancellation(gathering: Gathering): string {
+  const count = guestEntries(gathering).filter(
+    ({ response }) => response !== 'declined'
+  ).length
+  if (!count) return ''
+  return `${count} ${count === 1 ? 'person' : 'people'} will get an email.`
 }
 
 async function setState(gathering: GatheringWithId, state: GatheringState) {

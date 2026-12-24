@@ -28,6 +28,34 @@ describe('gatherings', () => {
     expect(savedAt('gatherings/g1/state')).toBe('confirmed')
   })
 
+  it('cancels only after the host confirms it', async () => {
+    await openApp('/calendar', {
+      data: {
+        userGatherings: { [ME]: { g1: true } },
+        gatherings: {
+          g1: {
+            ...hosted,
+            guests: { ann: 'accepted', ben: 'declined' },
+            emailInvites: { i1: 'sam@example.com' },
+          },
+        },
+      },
+    })
+    await eventually(() => buttonNamed('Cancel').click())
+    await eventually(() =>
+      expect(document.body.textContent).toContain('2 people will get')
+    )
+    buttonNamed('Keep gathering').click()
+    expect(savedAt('gatherings/g1/state')).toBe('pending')
+
+    await eventually(() => buttonNamed('Cancel').click())
+    await eventually(() => buttonNamed('Cancel gathering').click())
+
+    await eventually(() =>
+      expect(savedAt('gatherings/g1/state')).toBe('canceled')
+    )
+  })
+
   it('shows the host who was invited by email', async () => {
     const app = await openApp('/calendar', {
       data: {

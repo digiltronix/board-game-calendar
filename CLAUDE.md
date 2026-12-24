@@ -288,7 +288,7 @@ The app uses a consistent **"Evening Game Table"** design system: a deep green f
 | `on-surface` / `on-background` / `on-surface-variant` | `#E8D4A8` | Body text on dark backgrounds (warm parchment). ~12.4:1 on card, ~11.5:1 on `surface-variant`. `on-surface-variant` must stay set explicitly — Vuetify's auto-generated default for it resolves to near-black, which is illegible on this dark palette (e.g. `VBtn color="surface-variant" variant="flat"` in `CookieConsent.vue`/`InstallBanner.vue`). |
 
 **Semantic color rules:**
-- Destructive action → `color="error"`
+- Destructive action → `color="error"`. One that can't be undone and reaches other people asks first, in a `v-dialog activator="parent"` inside its button (see Cancel in `calendar.vue`)
 - Confirm / accept / save → `color="success"`
 - Primary CTA → `color="primary"` on buttons with filled/elevated variant
 - External links, secondary navigation → `color="accent"` on text/icon buttons
