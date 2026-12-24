@@ -19,7 +19,7 @@ export async function openApp(
   route: string,
   { data = {}, callables = {}, signedIn = true, latency }: World = {}
 ) {
-  window.__SCREENSHOT_FIXTURE = data
+  window.__SCREENSHOT_FIXTURE = structuredClone(data) // the app writes to it
   window.__SCREENSHOT_CALLABLES = callables
   window.__SCREENSHOT_LATENCY_MS = latency
   useUserStore().setUser(signedIn ? getAuth().currentUser : null)
