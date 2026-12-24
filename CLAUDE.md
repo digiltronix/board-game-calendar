@@ -87,7 +87,7 @@ Pages own routing/layout, composables own data/logic (`composables/`, auto-impor
 - `useBoardGameSearch.ts` — adds the details list of `GameSearch.vue`
 - `useFriendSearch.ts` — debounced friend search over the queryable\* indexes, annotates friendship status
 - `useFriendActions.ts` — send/accept/decline friend requests, unfriend (multi-path updates)
-- `useAuthSignIn.ts` — OAuth/email sign-in, signup, password reset; writes the initial profile
+- `useAuthSignIn.ts` — OAuth/email sign-in, signup, password reset; writes the initial profile (the provider's name only when none is saved)
 - `useMyGatherings.ts` — live list of the user's gatherings via their `userGatherings` index; `loading` clears only once every listed gathering has answered, so a missing one really is missing
 - `useGatheringDisplay.ts` — guest/host display-name resolution for the calendar; `guestEntries` lists guests and unanswered email invites together
 - `useServiceWorker.ts` — registers `public/firebase-messaging-sw.js` (module-scoped, shared registration); see PWA & push notifications below

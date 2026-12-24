@@ -5,7 +5,7 @@ import {
   signInWithPopup,
   type User,
 } from 'firebase/auth'
-import { ref as dbRef, update } from 'firebase/database'
+import { ref as dbRef, get, update } from 'firebase/database'
 import { parsePhoneNumber } from 'awesome-phonenumber'
 import helpers from '~/helpers/helpers'
 import { authErrorMessage } from '~/helpers/authErrors'
@@ -35,10 +35,13 @@ export function useAuthSignIn() {
   // only once verified. The token is fresh at sign-in, so emailVerified is
   // current here. Absent fields are skipped, not nulled — a null in update()
   // would delete profile data the user saved (e.g. their phone number) on
-  // every sign-in.
-  async function writeProfile(user: User, name: string | null) {
+  // every sign-in. For the same reason the provider's name is only a start: the
+  // user can change it on /profile.
+  async function writeProfile(user: User) {
     const publicProfile: Record<string, string> = {}
-    if (name) {
+    const name = user.displayName
+    const savedName = await get(dbRef(db, `profiles/${user.uid}/name`))
+    if (name && !savedName.exists()) {
       publicProfile.name = name
       publicProfile.queryableName = name.toLowerCase()
     }
@@ -67,7 +70,7 @@ export function useAuthSignIn() {
       const { user } = await signInWithPopup(auth, provider)
       userStore.setUser(user)
       logEvent('login', { method: provider.providerId })
-      await writeProfile(user, user.displayName)
+      await writeProfile(user)
       await router.push(redirectTarget(route.query.redirect))
       return true
     } catch (err) {
