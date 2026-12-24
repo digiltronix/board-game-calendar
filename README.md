@@ -68,6 +68,7 @@ Deployed to GitHub Pages via GitHub Actions (`.github/workflows/cd.yml`) on push
 **Public profile** (`profiles/{uid}`, readable by any signed-in user)
 - `name: string`
 - `queryableName: string` — lowercase name, indexed for friend search
+- `queryableLastName?: string` — last word of `queryableName`, if it has several, indexed for friend search
 - `queryableEmail: string` — lowercase auth email (verified accounts only), indexed for friend search
 - `queryablePhone: string` — digits-only phone, indexed for friend search
 

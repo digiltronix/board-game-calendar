@@ -41,8 +41,9 @@ const seed = (path: string, value: unknown) =>
 
 // profiles/{uid} — the search-visible public node
 const alicePublicProfile = {
-  name: 'Alice',
-  queryableName: 'alice',
+  name: 'Alice Smith',
+  queryableName: 'alice smith',
+  queryableLastName: 'smith',
   queryableEmail: 'alice@example.com',
   queryablePhone: '5551234567',
 }
@@ -108,6 +109,7 @@ describe('public profile (profiles/) rules', () => {
     await seed('profiles/alice', alicePublicProfile)
     for (const [field, term] of [
       ['queryableName', 'ali'],
+      ['queryableLastName', 'smi'],
       ['queryableEmail', 'alice@'],
       ['queryablePhone', '5551234'],
     ] as const) {
@@ -149,8 +151,8 @@ describe('public profile (profiles/) rules', () => {
         ),
         {
           ...alicePublicProfile,
-          name: 'Bob',
-          queryableName: 'bob',
+          name: 'Bob Smith',
+          queryableName: 'bob smith',
         }
       )
     )
@@ -197,7 +199,7 @@ describe('public profile (profiles/) rules', () => {
     )
   })
 
-  it('requires queryableName to match the lowercased name', async () => {
+  it('requires the queryable names to match the name', async () => {
     await assertFails(
       set(ref(alice(), 'profiles/alice'), {
         ...alicePublicProfile,
@@ -211,6 +213,7 @@ describe('public profile (profiles/) rules', () => {
       update(ref(alice(), 'profiles/alice'), {
         name: 'Alice B',
         queryableName: 'alice b',
+        queryableLastName: 'b',
       })
     )
     await assertFails(
@@ -218,6 +221,15 @@ describe('public profile (profiles/) rules', () => {
     )
     await assertFails(
       update(ref(alice(), 'profiles/alice'), { queryableName: 'alice c' })
+    )
+    await assertFails(
+      update(ref(alice(), 'profiles/alice'), { queryableLastName: 'c' })
+    )
+    await assertFails(
+      update(ref(alice(), 'profiles/alice'), {
+        name: 'Alice C',
+        queryableName: 'alice c',
+      })
     )
   })
 
@@ -370,7 +382,10 @@ describe('private profile (users/) rules', () => {
     // RTDB client SDK's own hard 768-byte total-path ceiling (which would
     // otherwise throw synchronously before the rule is even evaluated).
     await assertFails(
-      set(ref(db('alice'), `users/alice/fcmTokens/${'x'.repeat(600)}`), Date.now())
+      set(
+        ref(db('alice'), `users/alice/fcmTokens/${'x'.repeat(600)}`),
+        Date.now()
+      )
     )
   })
 

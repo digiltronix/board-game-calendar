@@ -43,6 +43,7 @@ describe('editing the profile', () => {
       ...profiles[ME],
       name: 'Jo New',
       queryableName: 'jo new',
+      queryableLastName: 'new',
     })
   })
 

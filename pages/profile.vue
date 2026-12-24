@@ -163,6 +163,7 @@ import { ref as dbRef, onValue, update } from 'firebase/database'
 import { parsePhoneNumber } from 'awesome-phonenumber'
 import Snackbar from '~/components/Snackbar.vue'
 import helpers from '~/helpers/helpers'
+import { digitsOf, nameFields, nationalPhone } from '~/helpers/profile'
 import type { FormInstance } from '~/helpers/types'
 
 useHead({ title: 'Profile' })
@@ -298,16 +299,13 @@ function profileChanges() {
   const changed = (field: ProfileField) => form[field] !== original[field]
   const changes: Record<string, string | number | null> = {}
   if (changed('name')) {
-    changes[paths.name] = form.name
-    changes[`profiles/${uid}/queryableName`] = form.name.toLowerCase()
+    for (const [key, value] of Object.entries(nameFields(form.name)))
+      changes[`profiles/${uid}/${key}`] = value
   }
   if (changed('phoneNumber')) {
-    const national =
-      parsePhoneNumber(form.phoneNumber, { regionCode: 'US' }).number
-        ?.national ?? null
+    const national = nationalPhone(form.phoneNumber)
     changes[paths.phoneNumber] = national
-    changes[`profiles/${uid}/queryablePhone`] =
-      national?.replace(/\D/g, '') ?? null
+    changes[`profiles/${uid}/queryablePhone`] = national && digitsOf(national)
   }
   if (changed('address')) changes[paths.address] = form.address || null
   if (changed('maxPeople'))

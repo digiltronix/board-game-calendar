@@ -67,8 +67,36 @@ function notifyListeners() {
     if (listener.lastSent !== undefined) send(listener)
 }
 
+type QueryFilter = {
+  child?: string
+  from?: string
+  to?: string
+  limit?: number
+}
+
+// As queries on string values do it
+function readFiltered({ _path, _filter }: MockRef): unknown {
+  const value = read(_path)
+  if (!_filter || !isTree(value)) return value
+  const { child = '', from = '', to = '\uffff', limit } = _filter
+  const childOf = (node: unknown) => (isTree(node) ? node[child] : undefined)
+  const matches = Object.entries(value)
+    .map(([key, node]) => ({ key, node, sortBy: childOf(node) }))
+    .filter(
+      (row): row is typeof row & { sortBy: string } =>
+        typeof row.sortBy === 'string' && row.sortBy >= from && row.sortBy <= to
+    )
+    .sort((a, b) => (a.sortBy < b.sortBy ? -1 : 1))
+    .slice(0, limit)
+  if (!matches.length) return null
+  return Object.fromEntries(matches.map(({ key, node }) => [key, node]))
+}
+
 export class MockRef {
-  constructor(public readonly _path: string) {}
+  constructor(
+    public readonly _path: string,
+    public readonly _filter?: QueryFilter
+  ) {}
   get key(): string | null {
     return this._path.split('/').pop() ?? null
   }
@@ -117,7 +145,7 @@ export function onValue(
 
 export async function get(dbRef: MockRef): Promise<MockDataSnapshot> {
   await new Promise((resolve) => setTimeout(resolve, latency()))
-  return new MockDataSnapshot(read(dbRef._path), dbRef.key)
+  return new MockDataSnapshot(readFiltered(dbRef), dbRef.key)
 }
 
 export async function set(dbRef: MockRef, value: unknown): Promise<void> {
@@ -143,19 +171,10 @@ export function push(parentRef: MockRef): MockRef {
   return new MockRef(`${parentRef._path}/mock-push-${++_pushCounter}`)
 }
 
-// Query builder stubs — screenshot mode never runs live queries
-export function query(dbRef: MockRef, ..._constraints: unknown[]): MockRef {
-  return dbRef
+export function query(dbRef: MockRef, ...filters: QueryFilter[]): MockRef {
+  return new MockRef(dbRef._path, Object.assign({}, ...filters))
 }
-export function orderByChild(_path: string) {
-  return { type: 'orderByChild', path: _path }
-}
-export function startAt(_value: unknown, _key?: string) {
-  return { type: 'startAt', value: _value }
-}
-export function endAt(_value: unknown, _key?: string) {
-  return { type: 'endAt', value: _value }
-}
-export function limitToFirst(_limit: number) {
-  return { type: 'limitToFirst', limit: _limit }
-}
+export const orderByChild = (child: string): QueryFilter => ({ child })
+export const startAt = (from: string): QueryFilter => ({ from })
+export const endAt = (to: string): QueryFilter => ({ to })
+export const limitToFirst = (limit: number): QueryFilter => ({ limit })

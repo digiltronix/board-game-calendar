@@ -205,13 +205,7 @@
               </div>
             </v-list-item>
           </v-list>
-          <div
-            v-if="
-              (searchQuery?.length ?? 0) >= constants.MinSearchLength &&
-              Object.keys(searchResults).length <= 0
-            "
-            class="empty-desc text-center mt-4"
-          >
+          <div v-if="nothingFound" class="empty-desc text-center mt-4">
             No matching person found
           </div>
         </v-card-text>
@@ -250,10 +244,8 @@ function showError(err: unknown) {
   )
 }
 
-const { searchQuery, searchResults, isSearching } = useFriendSearch(
-  friends,
-  showError
-)
+const { searchQuery, searchResults, isSearching, nothingFound } =
+  useFriendSearch(friends, showError)
 const { sendFriendRequest, acceptRequest, declineRequest, removeFriend } =
   useFriendActions()
 
@@ -294,7 +286,8 @@ onMounted(() => {
       incomingRequests.value = ids ? await fetchProfiles(ids) : []
     },
     showError
-  )})
+  )
+})
 
 onUnmounted(() => {
   unsubscribe?.()

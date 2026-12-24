@@ -9,6 +9,7 @@ export type FormInstance = {
 export type Person = {
   name: string
   queryableName?: string
+  queryableLastName?: string
   queryableEmail?: string
   queryablePhone?: string
   isFriend?: boolean

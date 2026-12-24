@@ -3,18 +3,21 @@
     "screenshot-uid-1": {
       "name": "Alex Johnson",
       "queryableName": "alex johnson",
+      "queryableLastName": "johnson",
       "queryableEmail": "alex@example.com",
       "queryablePhone": "5558675309"
     },
     "screenshot-uid-2": {
       "name": "Sam Taylor",
       "queryableName": "sam taylor",
+      "queryableLastName": "taylor",
       "queryableEmail": "sam@example.com",
       "queryablePhone": "5552345678"
     },
     "screenshot-uid-3": {
       "name": "Jordan Park",
       "queryableName": "jordan park",
+      "queryableLastName": "park",
       "queryableEmail": "jordan@example.com",
       "queryablePhone": ""
     }
