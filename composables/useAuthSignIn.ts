@@ -23,12 +23,6 @@ export function useAuthSignIn() {
   const isLoading = ref(false)
   const errorMessage = ref<string | null>(null)
 
-  function fail(err: unknown): false {
-    helpers.handleError(err)
-    errorMessage.value = authErrorMessage(err)
-    return false
-  }
-
   // queryableEmail is validated against the *verified* auth token email by
   // the security rules (otherwise anyone could squat a stranger's address at
   // signup), so it always comes from the auth user, never form input — and
@@ -68,7 +62,9 @@ export function useAuthSignIn() {
       await router.push(redirectTarget(route.query.redirect))
       return true
     } catch (err) {
-      return fail(err)
+      helpers.handleError(err)
+      errorMessage.value = authErrorMessage(err, provider.providerId)
+      return false
     } finally {
       isLoading.value = false
     }
