@@ -99,6 +99,9 @@
                   ><v-icon size="16" class="mr-1">$clockOutline</v-icon
                   >{{ formatDatetime(invite.datetime) }}</span
                 >
+                <v-chip v-if="invite.isFull" size="small" variant="tonal">
+                  Full
+                </v-chip>
               </div>
               <div class="event-line mb-3">
                 <v-icon size="16" class="mr-1">$account</v-icon>Hosted by
@@ -128,8 +131,8 @@
                   size="small"
                   variant="text"
                   color="success"
-                  :loading="respondingInviteIds.has(invite.gatheringId)"
-                  :disabled="respondingInviteIds.has(invite.gatheringId)"
+                  :loading="answering.has(invite.gatheringId)"
+                  :disabled="answering.has(invite.gatheringId) || invite.isFull"
                   @click.stop="respondToEmailInvite(invite, 'accepted')"
                 >
                   <v-icon start>$checkCircle</v-icon>Accept
@@ -139,8 +142,8 @@
                   size="small"
                   variant="text"
                   color="error"
-                  :loading="respondingInviteIds.has(invite.gatheringId)"
-                  :disabled="respondingInviteIds.has(invite.gatheringId)"
+                  :loading="answering.has(invite.gatheringId)"
+                  :disabled="answering.has(invite.gatheringId)"
                   @click.stop="respondToEmailInvite(invite, 'declined')"
                 >
                   <v-icon start>$closeCircle</v-icon>Decline
@@ -168,6 +171,9 @@
                   ><v-icon size="16" class="mr-1">$clockOutline</v-icon
                   >{{ formatDatetime(gathering.datetime) }}</span
                 >
+                <v-chip v-if="isFull(gathering)" size="small" variant="tonal">
+                  Full
+                </v-chip>
               </div>
               <div
                 v-if="gathering.location"
@@ -337,6 +343,9 @@
                   ><v-icon size="16" class="mr-1">$clockOutline</v-icon
                   >{{ formatDatetime(gathering.datetime) }}</span
                 >
+                <v-chip v-if="isFull(gathering)" size="small" variant="tonal">
+                  Full
+                </v-chip>
               </div>
               <div class="event-line mb-3">
                 <v-icon size="16" class="mr-1">$account</v-icon>Hosted by
@@ -375,6 +384,11 @@
                     myResponse(gathering) === 'accepted' ? 'tonal' : 'text'
                   "
                   color="success"
+                  :loading="answering.has(gathering.id)"
+                  :disabled="
+                    answering.has(gathering.id) ||
+                    (isFull(gathering) && myResponse(gathering) !== 'accepted')
+                  "
                   @click.stop="respond(gathering, 'accepted')"
                 >
                   <v-icon start>$checkCircle</v-icon>Accept
@@ -386,6 +400,8 @@
                     myResponse(gathering) === 'declined' ? 'tonal' : 'text'
                   "
                   color="error"
+                  :loading="answering.has(gathering.id)"
+                  :disabled="answering.has(gathering.id)"
                   @click.stop="respond(gathering, 'declined')"
                 >
                   <v-icon start>$closeCircle</v-icon>Decline
@@ -516,6 +532,7 @@ import Snackbar from '~/components/Snackbar.vue'
 import helpers from '~/helpers/helpers'
 import routes from '~/helpers/routes'
 import {
+  isFull,
   splitGatherings,
   stateColor,
   responseColor,
@@ -543,6 +560,7 @@ type EmailInviteSummary = {
   datetime: string
   timezone?: string
   location?: string
+  isFull: boolean
   games: string[]
 }
 
@@ -563,7 +581,8 @@ const { names, resolveNames, guestEntries } = useGatheringDisplay()
 // Invites found via listMyEmailInvites
 const pendingEmailInvites = ref<EmailInviteSummary[]>([])
 const loadingEmailInvites = ref(true)
-const respondingInviteIds = ref<Set<string>>(new Set())
+// Gatherings whose invitation is being answered
+const answering = ref<Set<string>>(new Set())
 
 // An invite email's "Accept"/"Decline" button opens
 // /calendar?id={gatheringId}&respond=accepted|declined
@@ -631,19 +650,19 @@ watch(sections, (value) => {
   void resolveNames(value)
 })
 
-// Converts an emailInvites entry into a guest entry with this response. Runs
-// as admin in the acceptEmailInvite Cloud Function, so it needs no friendship.
-// Resolves to null when saved, otherwise to the function's error code and a
-// message for the user.
-async function acceptEmailInvite(
+// Saves the user's answer through the answerInvite Cloud Function, which holds
+// the gathering to its maximum. Resolves to null when saved, otherwise to the
+// function's error code and a message for the user.
+async function answerInvite(
   gatheringId: string,
   response: GuestResponse
 ): Promise<{ code?: string; message: string } | null> {
+  answering.value.add(gatheringId)
   try {
     const fn = httpsCallable<
       { gatheringId: string; response: string },
       { success: boolean }
-    >(functions, 'acceptEmailInvite')
+    >(functions, 'answerInvite')
     await fn({ gatheringId, response })
     return null
   } catch (err) {
@@ -653,6 +672,8 @@ async function acceptEmailInvite(
         ? 'No invitation found for your account.'
         : helpers.handleError(err).message
     return { code, message }
+  } finally {
+    answering.value.delete(gatheringId)
   }
 }
 
@@ -665,30 +686,20 @@ function showResponseSaved(response: GuestResponse) {
   )
 }
 
-// Must run once the gatherings have loaded: only then does a missing one mean
-// the user isn't a guest yet, rather than that it hasn't arrived.
+// Must run once the gatherings have loaded: a host who opens the link from a
+// forwarded email has nothing to answer.
 async function answerLinkedInvite({ id, response }: LinkedInvite) {
-  const gathering = gatherings.value.find((g) => g.id === id)
-  if (gathering?.host === uid) return
-  if (gathering?.state === 'canceled') {
-    snackbar.value?.showSnackbarWithMessage(
-      'This gathering has been canceled.',
-      true
-    )
-  } else if (gathering) {
-    if (await respond(gathering, response)) showResponseSaved(response)
+  if (gatherings.value.some((g) => g.id === id && g.host === uid)) return
+  const failure = await answerInvite(id, response)
+  if (!failure) {
+    logEvent('gathering_rsvp', { response, source: 'email_invite_link' })
+    showResponseSaved(response)
+  } else if (failure.code === 'functions/not-found') {
+    refusedInvite.value = { id, response, unverified: false }
+  } else if (failure.code === 'functions/permission-denied') {
+    refusedInvite.value = { id, response, unverified: true }
   } else {
-    const failure = await acceptEmailInvite(id, response)
-    if (!failure) {
-      logEvent('gathering_rsvp', { response, source: 'email_invite_link' })
-      showResponseSaved(response)
-    } else if (failure.code === 'functions/not-found') {
-      refusedInvite.value = { id, response, unverified: false }
-    } else if (failure.code === 'functions/permission-denied') {
-      refusedInvite.value = { id, response, unverified: true }
-    } else {
-      snackbar.value?.showSnackbarWithMessage(failure.message, true)
-    }
+    snackbar.value?.showSnackbarWithMessage(failure.message, true)
   }
 }
 
@@ -727,14 +738,7 @@ async function respondToEmailInvite(
   invite: EmailInviteSummary,
   response: GuestResponse
 ) {
-  if (respondingInviteIds.value.has(invite.gatheringId)) return
-  respondingInviteIds.value = new Set(respondingInviteIds.value).add(
-    invite.gatheringId
-  )
-  const failure = await acceptEmailInvite(invite.gatheringId, response)
-  const next = new Set(respondingInviteIds.value)
-  next.delete(invite.gatheringId)
-  respondingInviteIds.value = next
+  const failure = await answerInvite(invite.gatheringId, response)
   if (failure) {
     snackbar.value?.showSnackbarWithMessage(failure.message, true)
     return

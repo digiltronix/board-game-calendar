@@ -671,17 +671,13 @@ describe('gatherings rules', () => {
     )
   })
 
-  it('lets an invited guest update only their own response', async () => {
+  it('leaves answers to the answerInvite function, which counts them', async () => {
     await seed('gatherings/g1', baseGathering)
-    await assertSucceeds(
-      set(ref(db('guest1'), 'gatherings/g1/guests/guest1'), 'accepted')
-    )
-    await assertFails(
-      set(ref(db('mallory'), 'gatherings/g1/guests/guest1'), 'declined')
-    )
-    await assertFails(
-      set(ref(db('guest1'), 'gatherings/g1/guests/guest1'), 'maybe')
-    )
+    for (const uid of ['guest1', 'mallory']) {
+      await assertFails(
+        set(ref(db(uid), 'gatherings/g1/guests/guest1'), 'accepted')
+      )
+    }
   })
 
   it('blocks the host from answering on a guest behalf', async () => {
@@ -756,13 +752,6 @@ describe('gatherings rules', () => {
     await seed('gatherings/g1/guests/guest1', 'declined')
     await assertFails(
       set(ref(db('host1'), 'gatherings/g1/guests/guest1'), 'invited')
-    )
-  })
-
-  it('blocks uninvited users from writing a guest response', async () => {
-    await seed('gatherings/g1', baseGathering)
-    await assertFails(
-      set(ref(db('walkin'), 'gatherings/g1/guests/walkin'), 'accepted')
     )
   })
 })

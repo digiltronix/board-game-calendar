@@ -745,10 +745,20 @@ function verifiedEmail(token: DecodedIdToken): string {
   return token.email.toLowerCase()
 }
 
-// Converts an email invite into a proper guest entry. Called from the calendar
-// page when a user follows an email invite link and isn't yet in the guest list.
-// Runs as admin so it can bypass the mutual-friendship check in the DB rules.
-export const acceptEmailInvite = onCall(
+type Guests = Record<string, string> | null
+
+// As isFull in helpers/gatherings.ts does it
+function isFull(guests: Guests, maxGuests: number): boolean {
+  const accepted = Object.values(guests ?? {}).filter(
+    (response) => response === 'accepted'
+  )
+  return maxGuests > 0 && accepted.length >= maxGuests
+}
+
+// Saves the caller's answer to an invitation, whether they were invited as a
+// friend or by email. Every answer comes through here, because the database
+// rules can't count guests and so can't hold a gathering to its maxGuests.
+export const answerInvite = onCall(
   { enforceAppCheck: true },
   async (request) => {
     if (!request.auth) {
@@ -764,11 +774,10 @@ export const acceptEmailInvite = onCall(
     if (response !== 'accepted' && response !== 'declined') {
       throw new HttpsError('invalid-argument', 'Invalid response')
     }
-    const userEmail = verifiedEmail(request.auth.token)
     const uid = request.auth.uid
     const db = getDatabase()
     const gatheringSnap = await db.ref(`gatherings/${gatheringId}`).get()
-    const gathering = gatheringSnap.val() as Record<string, unknown> | null
+    const gathering = gatheringSnap.val() as GatheringRecord | null
     if (!gathering) {
       throw new HttpsError('not-found', 'Gathering not found')
     }
@@ -784,23 +793,40 @@ export const acceptEmailInvite = onCall(
         "You're hosting this gathering."
       )
     }
-    const emailInvites = (gathering.emailInvites ?? {}) as Record<string, string>
-    const inviteEntry = Object.entries(emailInvites).find(
-      ([, inviteEmail]) => inviteEmail.toLowerCase() === userEmail
-    )
-    if (!inviteEntry) {
-      throw new HttpsError(
-        'not-found',
-        'No email invite found for your address'
-      )
-    }
-    const [inviteId] = inviteEntry
-    await db.ref().update({
-      [`gatherings/${gatheringId}/guests/${uid}`]: response,
+
+    const updates: Record<string, true | null> = {
       [`userGatherings/${uid}/${gatheringId}`]: true,
-      [`gatherings/${gatheringId}/emailInvites/${inviteId}`]: null,
-      [`emailInviteIndex/${hashEmail(userEmail)}/${gatheringId}`]: null,
-    })
+    }
+    if (!(uid in ((gathering.guests as Guests) ?? {}))) {
+      // Not a guest yet, so they need an email invite, which their answer uses up
+      const userEmail = verifiedEmail(request.auth.token)
+      const inviteEntry = Object.entries(
+        (gathering.emailInvites ?? {}) as Record<string, string>
+      ).find(([, inviteEmail]) => inviteEmail.toLowerCase() === userEmail)
+      if (!inviteEntry) {
+        throw new HttpsError(
+          'not-found',
+          'No email invite found for your address'
+        )
+      }
+      updates[`gatherings/${gatheringId}/emailInvites/${inviteEntry[0]}`] = null
+      updates[`emailInviteIndex/${hashEmail(userEmail)}/${gatheringId}`] = null
+    }
+
+    // A transaction, so that two people can't both take the last place
+    const { committed } = await db
+      .ref(`gatherings/${gatheringId}/guests`)
+      .transaction((guests: Guests) => {
+        const takesPlace =
+          response === 'accepted' && guests?.[uid] !== 'accepted'
+        if (takesPlace && isFull(guests, Number(gathering.maxGuests ?? 0)))
+          return undefined // aborts
+        return { ...guests, [uid]: response }
+      })
+    if (!committed) {
+      throw new HttpsError('failed-precondition', 'This gathering is full.')
+    }
+    await db.ref().update(updates)
     return { success: true }
   }
 )
@@ -855,14 +881,13 @@ export const listMyEmailInvites = onCall(
             return null
           }
           if (gathering.state === 'canceled') return null
-          const guests = (gathering.guests ?? {}) as Record<string, unknown>
+          const guests = (gathering.guests ?? {}) as Record<string, string>
           if (uid in guests) {
             // Already a real guest through some other path (e.g. the host
             // separately added them via the friend picker) — the emailInvites
             // entry is a redundant leftover. Surfacing it would let Accept/
-            // Decline here silently overwrite their existing response via
-            // acceptEmailInvite, which doesn't check for one; drop the
-            // now-pointless index entry instead of showing it.
+            // Decline here silently overwrite their existing response; drop
+            // the now-pointless index entry instead of showing it.
             await db
               .ref(`emailInviteIndex/${emailHash}/${gatheringId}`)
               .remove()
@@ -876,6 +901,7 @@ export const listMyEmailInvites = onCall(
             datetime: gathering.datetime as string,
             timezone: gathering.timezone as string | undefined,
             location: optionalString(gathering.location),
+            isFull: isFull(guests, Number(gathering.maxGuests ?? 0)),
             games:
               (gathering.games as { name?: string }[] | null)
                 ?.map((g) => g.name)
@@ -1005,8 +1031,8 @@ ${calendarLinkHtml(calEvent)}`,
 
 // Notifies the host when a guest answers an invitation, so hosts don't have to
 // poll the calendar page to know whether game night is happening. Fires on the
-// same path as onGatheringInvite but on the opposite transitions: guest-authored
-// 'accepted'/'declined' writes (including the acceptEmailInvite admin write),
+// same path as onGatheringInvite but on the opposite transitions: the
+// 'accepted'/'declined' answers that answerInvite saves,
 // never the host-authored 'invited' seeds that onGatheringInvite handles.
 export const onGuestResponse = onValueWritten(
   {
